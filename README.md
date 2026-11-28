@@ -51,3 +51,5 @@ task clean      # remove build output
 ```
 
 The binary reads `web/dist` relative to the working directory, so run it from the project root.
+
+To try the panel on a test virtual machine (`task vm:deploy`), see [docs/vm.md](docs/vm.md).

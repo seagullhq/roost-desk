@@ -63,6 +63,20 @@ tasks:
     cmds:
       - go run .
 
+  vm:deploy:
+    desc: Build and deploy to a test VM over SSH (asks for user@ip; VM_PORT=22), see docs/vm.md
+    deps: [web:build]
+    vars:
+      SSH_OPTS: '-o Port={{.VM_PORT | default "22"}}'
+    requires:
+      vars: [VM]
+    cmds:
+      - GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o roost-desk .
+      - ssh {{.SSH_OPTS}} {{.VM}} 'rm -rf /tmp/rd && mkdir -p /tmp/rd/web'
+      - scp {{.SSH_OPTS}} roost-desk roost-desk.service {{.VM}}:/tmp/rd/
+      - scp {{.SSH_OPTS}} -r web/dist {{.VM}}:/tmp/rd/web/
+      - ssh {{.SSH_OPTS}} {{.VM}} 'sudo systemctl stop roost-desk 2>/dev/null; sudo rm -rf /opt/roost-desk && sudo cp -r /tmp/rd /opt/roost-desk && sudo chmod -R a+rX /opt/roost-desk && sudo chmod 755 /opt/roost-desk/roost-desk && sudo cp /opt/roost-desk/roost-desk.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable roost-desk && sudo systemctl restart roost-desk'
+
   clean:
     desc: Remove dist and binary
     cmds:

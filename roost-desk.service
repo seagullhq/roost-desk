@@ -1,0 +1,12 @@
+[Unit]
+Description=roost-desk
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/roost-desk
+ExecStart=/opt/roost-desk/roost-desk
+Restart=on-failure
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target
