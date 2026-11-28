@@ -1,4 +1,6 @@
 import { Bell, Menu, PanelLeftClose, PanelLeftOpen, Search, Server } from 'lucide-react'
+import { useSession } from '../../lib/auth'
+import { UserMenu } from './user-menu'
 import type { Environment } from '../../lib/roost-desk-data'
 import { NAV_ID } from '../sidebar'
 import { Badge } from '../ui/badge'
@@ -21,6 +23,7 @@ export function AppHeader({
   isMobile, collapsed, drawerOpen, environment, unread, notice,
   onToggleSidebar, onOpenPalette, onOpenNotifications,
 }: Props) {
+  const session = useSession()
   const toggleLabel = isMobile ? 'Navigation menu' : collapsed ? 'Expand menu' : 'Collapse menu'
   const toggleExpanded = isMobile ? drawerOpen : !collapsed
 
@@ -63,6 +66,7 @@ export function AppHeader({
             </span>
           )}
         </Button>
+        {session && <UserMenu user={session} />}
         {/* announces new events only, not every update */}
         <p role="status" className="sr-only">{notice}</p>
       </div>

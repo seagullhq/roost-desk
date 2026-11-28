@@ -1,4 +1,5 @@
 import { certificates, type Resource } from './roost-desk-data'
+import { newId } from './id'
 
 // Certificate status: text is always present, tone only colors the badge.
 export function certStatus(domain: string): { tone: 'success' | 'warning' | 'neutral'; text: string } {
@@ -43,7 +44,7 @@ export type Site = {
 
 export type FieldErrors = Partial<Record<'domain' | 'upstream' | 'healthUri' | 'root' | 'phpUpstream', string>>
 
-const DOMAIN = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i
+export const DOMAIN = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i
 const HOST_PORT = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?:(\d{1,5})$/i
 const SOCKET = /^unix\/{2}\/?\S+\.sock$/
 const ABS_PATH = /^\/\S*$/
@@ -69,11 +70,13 @@ export function defaultSite(type: SiteType, id: string, domain = ''): Site {
   }
 }
 
-// Initial sites come from resources with a public domain. All are container apps: service type.
+// Initial sites come from resources with a public domain: static ones serve a folder, the others a service.
 export function initialSites(resources: Resource[]): Site[] {
   return resources
     .filter(r => r.domain !== 'internal')
-    .map(r => ({ ...defaultSite('service', r.id, r.domain), upstream: `${r.id}:${r.port}` }))
+    .map(r => (r.sourceType === 'static'
+      ? { ...defaultSite('static', r.id, r.domain), root: r.source }
+      : { ...defaultSite('service', r.id, r.domain), upstream: `${r.id}:${r.port}` }))
 }
 
 // Per-field errors: the form shows them next to the fields.
@@ -240,7 +243,7 @@ export function parseCaddyfile(text: string, previous: Site[] = []): { sites: Si
     if (t === '') continue
     if (t === '}') {
       if (stack.length === 0) {
-        sites.push(build(domain, root, previous[sites.length]?.id ?? crypto.randomUUID()))
+        sites.push(build(domain, root, previous[sites.length]?.id ?? newId()))
         domain = null
       } else {
         root = stack.pop()!

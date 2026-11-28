@@ -143,6 +143,72 @@ The same with VirtualBox in NAT mode (ports 2222 and 8080 forwarded): run the co
 $ task vm:deploy VM_PORT=2222
 ```
 
+## First setup and users
+
+On the first start there are no users, and the service writes a setup code to its log. Read it on the VM:
+
+```sh
+sudo journalctl -u roost-desk | grep 'setup code' | tail -1
+```
+
+Open the panel, enter the code and create the administrator. The code changes at every restart until the first user exists. Further users are managed in **Server Settings**.
+
+| Role | Can do |
+|---|---|
+| `admin` | Everything, including adding and deleting users |
+| `user` | Use the panel and change their own password |
+
+These are users of the panel, not Linux users. They are stored in `/var/lib/roost-desk/roost-desk.db` (SQLite), which deploys don't touch. If every password is lost, delete that file and restart the service to run the setup again: **all users are removed**.
+
+## File browser
+
+The Files page is read-only and available to every user. By default it shows `/var/www` and `/srv`. To change the folders, put this line in `/etc/roost-desk.env` and restart the service:
+
+```ini
+# colon separated
+ROOST_ROOTS=/var/www:/srv
+```
+
+The service runs as root, so the listed folders are readable in full by every panel user.
+
+The panel uses plain HTTP, so passwords and the session cookie are not encrypted in transit. Use it on a trusted network or through an SSH tunnel (`ssh -L 8080:localhost:8080 dev@192.168.1.50`).
+
+## Services and containers
+
+> **Warning:** the service runs as **root**. A panel administrator can run any container, including one that reads or changes the whole machine, so an administrator password is equivalent to root access. The panel uses plain HTTP: keep port 8080 closed to the internet and reach it through an SSH tunnel. Use disposable test machines only.
+
+If neither Docker nor Podman (with Compose) is available, the **Services** page offers to install one with `apt` (Ubuntu and Debian only), together with `git`. Likewise it offers to install **Caddy** on the server (from the distribution packages), which is **required** to create or deploy any service. Installing Docker or Podman from the panel installs Caddy too.
+
+Every service is a Compose project named `rd-<name>-<environment>`, with its files in `/var/lib/roost-desk/services/`.
+
+| Type | What runs |
+|---|---|
+| Git | The repository is cloned and built from the `Dockerfile` in its root; the app gets the `PORT` variable |
+| Docker image | One container from the image |
+| Raw Compose | Your file; with a domain, the chosen service joins the shared `roost-desk` network |
+| Template | Official images, with random passwords shown in the service page |
+| Static site | Caddy serving a folder of the server, read-only |
+
+A service with a domain publishes its web port on `127.0.0.1` only (ports 20000 to 29999). The server's Caddy forwards the domain to it on ports 80 and 443 and requests the certificates: the domain must resolve to the server and both ports must be reachable. Services without a domain publish nothing (a raw Compose file can). Other containers reach a service by the name `rd-<name>-<environment>`.
+
+roost-desk writes its routes to `/etc/caddy/roost-desk.caddy` and adds one `import` line to `/etc/caddy/Caddyfile`, keeping the rest of your configuration. A configuration that `caddy validate` rejects is rolled back.
+
+Services created by an earlier version, which ran Caddy in a container, need a **Redeploy** to get their route.
+
+A service can be edited from its page: project, domain, port and source. Name, environment, type and template are fixed, so its data and passwords are kept. Saving deploys it again.
+
+Deleting a service removes its containers **and its volumes**, so its data is lost.
+
+Private repositories need an SSH key of the `root` user already accepted by the host.
+
+**Server Settings** lists what is installed (Docker, Podman, Caddy, Git), with versions and service states.
+
+## Monitoring and logs
+
+CPU and RAM are sampled every 10 seconds and kept in memory for one hour: a restart clears the history.
+
+The log viewer reads the systemd journal with `journalctl` and is limited to administrators.
+
 ## Workflow
 
 | What you change | Where you try it |
@@ -179,4 +245,4 @@ The `VAR=value command` form needs a POSIX shell; in PowerShell, set the variabl
 
 ## Privileges
 
-The service runs as an unprivileged user (`DynamicUser=yes`), which is enough while the binary only serves the web app. Before the panel executes system commands it needs authentication, and the privileged work should preferably live in a separate agent, apart from the web server.
+The service runs as `root` to manage the container engine. Everything that executes commands is limited to panel administrators. Moving the privileged work to a separate agent, apart from the web server, is still the safer design.

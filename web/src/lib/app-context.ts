@@ -1,16 +1,20 @@
 import { createContext, useContext } from 'react'
-import type { Deploy, Environment, Resource } from './roost-desk-data'
+import type { Environment, Resource } from './roost-desk-data'
 import type { ResourceAction } from '../components/resources/resource-row'
 
 // state shared by the pages; owned by AppLayout so it survives navigation
 export type AppState = {
   resources: Resource[]
-  deploys: Record<string, Deploy[]>
+  // true until the first answer of the server
+  loading: boolean
+  loadError: string
+  reload: () => void
   environment: Environment
   setEnvironment: (e: Environment) => void
   run: (r: Resource, act: ResourceAction) => void
+  // resolves to true once the server accepted the deletion
+  remove: (r: Resource) => Promise<boolean>
   requestDeploy: (r: Resource) => void
-  requestRollback: (r: Resource, d: Deploy) => void
 }
 
 export const AppContext = createContext<AppState | null>(null)

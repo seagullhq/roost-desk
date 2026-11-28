@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,58 @@ import (
 const dist = "web/dist"
 
 func main() {
+	data := os.Getenv("ROOST_DATA")
+	if data == "" {
+		data = os.Getenv("STATE_DIRECTORY") // set by systemd
+	}
+	if data == "" {
+		data = "data"
+	}
+	db, err := openStore(data)
+	if err != nil {
+		log.Fatal("database: ", err)
+	}
+	a, err := newAuth(db)
+	if err != nil {
+		log.Fatal("database: ", err)
+	}
+	if a.setupToken != "" {
+		log.Println("first run: open the panel and create the administrator with setup code", a.setupToken)
+	}
+	roots := os.Getenv("ROOST_ROOTS")
+	if roots == "" {
+		roots = strings.Join([]string{"/var/www", "/srv"}, string(os.PathListSeparator))
+	}
+	files := newFileBrowser(roots)
+
+	metrics := &history{}
+	go metrics.collect()
+
+	osRelease, _ := os.ReadFile("/etc/os-release")
+	containers := &engine{run: execRunner, supported: runtime.GOOS == "linux", osRelease: string(osRelease)}
+	services, err := newManager(db.db, filepath.Join(data, "services"), containers)
+	if err != nil {
+		log.Fatal("database: ", err)
+	}
+
+	a.routes(http.DefaultServeMux)
+	services.routes(http.DefaultServeMux, a)
+	http.HandleFunc("GET /api/monitoring", a.require(metrics.serve))
+	// the journal can hold sensitive data: administrators only
+	http.HandleFunc("GET /api/logs", a.requireAdmin(serveLogs))
+	http.HandleFunc("GET /api/files", a.require(files.list))
+	http.HandleFunc("GET /api/files/content", a.require(files.content))
+	http.HandleFunc("GET /api/server", a.require(func(w http.ResponseWriter, r *http.Request) {
+		s, err := readStats()
+		if err != nil {
+			log.Println("server stats:", err)
+			http.Error(w, "server stats unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		writeJSON(w, s)
+	}))
+	// unknown API paths must not fall back to the web app
+	http.HandleFunc("/api/", http.NotFound)
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		clean := path.Clean("/" + r.URL.Path)
 		p := filepath.Join(dist, filepath.FromSlash(clean))

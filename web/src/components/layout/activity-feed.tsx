@@ -3,13 +3,9 @@ import type { DeployStatus } from '../../lib/roost-desk-data'
 
 export type FeedItem = { id: string; app: string; text: string; status: DeployStatus; ago: string; ts: number }
 
-const statusLabel: Record<DeployStatus, string> = { live: 'Live', building: 'Building', queued: 'Queued', failed: 'Failed', previous: 'Replaced' }
-const statusText: Record<DeployStatus, string> = {
-  live: 'text-green-700', building: 'text-amber-800', queued: 'text-slate-600', failed: 'text-red-700', previous: 'text-slate-500',
-}
-const statusDot: Record<DeployStatus, string> = {
-  live: 'bg-green-600', building: 'bg-amber-600', queued: 'bg-slate-400', failed: 'bg-red-600', previous: 'bg-slate-300',
-}
+const statusLabel: Record<DeployStatus, string> = { building: 'Working', failed: 'Failed' }
+const statusText: Record<DeployStatus, string> = { building: 'text-amber-800', failed: 'text-red-700' }
+const statusDot: Record<DeployStatus, string> = { building: 'bg-amber-600', failed: 'bg-red-600' }
 
 const PAGE = 5
 
@@ -23,7 +19,7 @@ export function ActivityFeed({ items }: { items: FeedItem[] }) {
     <section aria-labelledby="feed-title">
       <h2 id="feed-title" tabIndex={-1} className="mb-2 text-sm font-semibold text-slate-700 focus:outline-none">Activity</h2>
       {sorted.length === 0 ? (
-        <p className="text-xs text-slate-500">No recent deploys.</p>
+        <p className="text-xs text-slate-500">Nothing to report.</p>
       ) : (
         <ol className="flex min-w-0 flex-col gap-3">
           {visible.map(i => (

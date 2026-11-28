@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'wouter'
 import { Bell, Box, Check, Database, Keyboard, Layers, PanelLeft, Play, Rocket, RotateCw, Search, Square, X } from 'lucide-react'
-import { environments, initialDeploys, initialResources, navigation, type Deploy, type Environment, type Resource, type Section, type Status } from '../../lib/roost-desk-data'
+import { environments, navigation, type Environment, type Resource, type Section } from '../../lib/roost-desk-data'
+import { useApi } from '../../lib/monitoring'
+import { serviceAction, toResource, type ApiService, type ServiceAction } from '../../lib/services'
 import { readCollapsed, writeCollapsed } from '../../lib/sidebar-state'
 import { useIsMobile } from '../../lib/use-is-mobile'
 import { isEditable } from '../../lib/keyboard'
@@ -9,6 +11,7 @@ import { AppContext } from '../../lib/app-context'
 import { Sidebar } from '../sidebar'
 import { CommandPalette, type PaletteGroup } from '../command-palette'
 import { AppHeader } from './app-header'
+import { EngineCard } from '../resources/engine-card'
 import type { ResourceAction } from '../resources/resource-row'
 import { ConfirmDialog } from '../ui/confirm-dialog'
 import { Dialog } from '../ui/dialog'
@@ -29,7 +32,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [environment, setEnvironment] = useState<Environment>('Production')
-  const [resources, setResources] = useState(initialResources)
+  const services = useApi<ApiService[]>('/api/services', 3000)
+  const resources = (services.data ?? []).map(toResource)
   const [unread, setUnread] = useState(0)
   const [notice, setNotice] = useState('')
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -37,9 +41,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const [recent, setRecent] = useState<string[]>([])
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({})
   const toggleGroup = (id: string) => setClosedGroups(s => ({ ...s, [id]: !s[id] }))
-  const [deploys, setDeploys] = useState<Record<string, Deploy[]>>(initialDeploys)
-  const [pending, setPending] = useState<null | { kind: 'deploy'; resource: Resource } | { kind: 'rollback'; resource: Resource; deploy: Deploy }>(null)
-  const timers = useRef<number[]>([])
+  const [pending, setPending] = useState<Resource | null>(null)
   const h1Ref = useRef<HTMLHeadingElement>(null)
   const focusHeading = useRef(false)
   const page = stack[stack.length - 1]
@@ -77,11 +79,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       }
     }
     window.addEventListener('keydown', onKey)
-    const pending = timers.current
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      pending.forEach(clearTimeout)
-    }
+    return () => window.removeEventListener('keydown', onKey)
   }, [isMobile])
 
   const toggleSidebar = () => (isMobile ? setDrawerOpen(v => !v) : setCollapsed(v => !v))
@@ -99,42 +97,20 @@ export function AppLayout({ children }: { children: ReactNode }) {
     setUnread(n => n + 1)
     setNotice(msg)
   }
-  const setStatusOf = (id: string, s: Status) =>
-    setResources(c => c.map(r => (r.id === id ? { ...r, status: s } : r)))
-
-  // deploy and rollback create a history entry and track its progress
-  const startDeploy = (r: Resource, message: string, commit = Math.random().toString(16).slice(2, 9), branch = 'main') => {
-    const id = `${r.id}-${Date.now()}`
-    setStatusOf(r.id, 'building')
-    setDeploys(c => ({ ...c, [r.id]: [{ id, commit, message, branch, author: 'Luca', ago: 'now', ts: Date.now(), status: 'building', progress: 0 }, ...(c[r.id] ?? [])] }))
-    log(`Deploy started · ${r.name}`)
-    const patch = (p: Partial<Deploy>) => setDeploys(c => ({ ...c, [r.id]: (c[r.id] ?? []).map(d => (d.id === id ? { ...d, ...p } : d)) }))
-    timers.current.push(window.setTimeout(() => patch({ progress: 35 }), 800))
-    timers.current.push(window.setTimeout(() => patch({ progress: 70 }), 1800))
-    timers.current.push(window.setTimeout(() => {
-      setDeploys(c => ({ ...c, [r.id]: (c[r.id] ?? []).map(d => {
-        if (d.id === id) return { ...d, status: 'live' as const, progress: undefined, ago: 'now' }
-        return d.status === 'live' ? { ...d, status: 'previous' as const } : d
-      }) }))
-      setStatusOf(r.id, 'running')
-      log(`Deploy completed · ${r.name}`)
-    }, 3000))
-  }
-
-  const rollback = (r: Resource, target: Deploy) => startDeploy(r, `Rollback to ${target.commit}`, target.commit, target.branch)
-
-  const run = (r: Resource, act: ResourceAction | 'deploy') => {
-    if (act === 'stop') { setStatusOf(r.id, 'stopped'); return log(`Stopped · ${r.name}`) }
-    if (act === 'start') { setStatusOf(r.id, 'running'); return log(`Started · ${r.name}`) }
-    if (act === 'deploy') return startDeploy(r, 'Manual deploy')
-    // restart: no history entry
-    setStatusOf(r.id, 'building')
-    log(`Restart started · ${r.name}`)
-    timers.current.push(window.setTimeout(() => {
-      setStatusOf(r.id, 'running')
-      log(`Restart completed · ${r.name}`)
-    }, 3000))
-  }
+  // asks the server; the new status arrives with the next refresh
+  const act = (r: Resource, action: ServiceAction) => serviceAction(r.id, action).then(
+    () => {
+      log(`${action[0].toUpperCase()}${action.slice(1)} requested · ${r.name}`)
+      services.reload()
+      return true
+    },
+    (e: Error) => {
+      log(`Failed to ${action} ${r.name}: ${e.message}`)
+      window.alert(`Failed to ${action} ${r.name}: ${e.message}`)
+      return false
+    },
+  )
+  const run = (r: Resource, action: ResourceAction | 'deploy') => { act(r, action) }
 
   // ---- palette ----
   const remember = (id: string) => setRecent(c => [id, ...c.filter(x => x !== id)].slice(0, 3))
@@ -274,10 +250,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {current && !isDetail && (
             <h1 ref={h1Ref} tabIndex={-1} className="mb-4 text-2xl font-semibold tracking-tight focus:outline-none">{current.label}</h1>
           )}
+          {/* on every page: without an engine and Caddy the panel can't run services */}
+          <EngineCard />
           <AppContext value={{
-            resources, deploys, environment, setEnvironment, run,
-            requestDeploy: resource => setPending({ kind: 'deploy', resource }),
-            requestRollback: (resource, deploy) => setPending({ kind: 'rollback', resource, deploy }),
+            resources, environment, setEnvironment, run,
+            loading: !services.data && !services.error, loadError: services.error, reload: services.reload,
+            remove: r => act(r, 'delete'),
+            requestDeploy: setPending,
           }}>
             {children}
           </AppContext>
@@ -287,15 +266,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
       {pending && (
         <ConfirmDialog
           open
-          title={pending.kind === 'deploy' ? `Deploy ${pending.resource.name}?` : `Rollback ${pending.resource.name}?`}
-          description={pending.kind === 'deploy'
-            ? 'The new deploy will replace the live version when ready.'
-            : `Return to version ${pending.deploy.commit}. Does not roll back migrations, storage or external services.`}
-          confirmLabel={pending.kind === 'deploy' ? 'Start deploy' : 'Run rollback'}
+          title={`Deploy ${pending.name}?`}
+          description="The service is built again if needed and its containers are replaced."
+          confirmLabel="Start deploy"
           onCancel={() => setPending(null)}
           onConfirm={() => {
-            if (pending.kind === 'deploy') run(pending.resource, 'deploy')
-            else rollback(pending.resource, pending.deploy)
+            run(pending, 'deploy')
             setPending(null)
           }}
         />

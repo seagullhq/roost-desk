@@ -12,6 +12,8 @@ beforeAll(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Element.prototype.scrollIntoView = () => {}
+  const api = { id: 'api', type: 'image', name: 'northstar-api', environment: 'Production', project: 'Northstar', domain: '', port: 80, image: 'nginx', status: 'running', error: '' }
+  vi.stubGlobal('fetch', async (url: string) => (url === '/api/services' ? Response.json([api]) : new Response('unavailable', { status: 503 })))
 })
 afterEach(() => {
   root.unmount()
@@ -36,6 +38,11 @@ describe('routes', () => {
   it('renders the service detail', async () => {
     open('/services/api')
     await vi.waitFor(() => expect(heading()).toBe('northstar-api'))
+  })
+
+  it('renders the new service form', async () => {
+    open('/services/new')
+    await vi.waitFor(() => expect(heading()).toBe('New service'))
   })
 
   it('renders not found for unknown paths', async () => {

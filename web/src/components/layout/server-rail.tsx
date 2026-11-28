@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Box, Cpu, HardDrive, MemoryStick } from 'lucide-react'
-import { serverStats } from '../../lib/roost-desk-data'
+import type { StatsView } from '../../lib/server-stats'
 
 // right panel from xl (sticky). Below xl the modules go after the content, in the same order.
 export function ServerRail({ children }: { children: ReactNode }) {
@@ -12,7 +12,7 @@ export function ServerRail({ children }: { children: ReactNode }) {
 }
 
 // server card: from xl only (below, the top strip already shows it)
-export function ServerStatsSection({ running, total }: { running: number; total: number }) {
+export function ServerStatsSection({ stats: serverStats, running, total }: { stats: StatsView; running: number; total: number }) {
   const rows = [
     { icon: Cpu, label: 'CPU', value: serverStats.cpu.value, foot: serverStats.cpu.foot },
     { icon: MemoryStick, label: 'RAM', value: serverStats.ram.value, foot: serverStats.ram.foot },

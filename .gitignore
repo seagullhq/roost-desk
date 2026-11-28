@@ -1,6 +1,9 @@
 # Go binary
 /roost-desk
 
+# local database
+/data/
+
 # Task cache
 .task/
 

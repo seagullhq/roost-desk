@@ -1,12 +1,12 @@
 import { useId, useState } from 'react'
 import { Box, ChevronDown, Cpu, HardDrive, MemoryStick } from 'lucide-react'
-import { serverStats } from '../../lib/roost-desk-data'
+import type { StatsView } from '../../lib/server-stats'
 import { cn } from '../../lib/cn'
 
-type Props = { running: number; total: number; className?: string }
+type Props = { stats: StatsView; running: number; total: number; className?: string }
 
 // compact strip below xl: one summary line, details on demand
-export function ServerMetrics({ running, total, className }: Props) {
+export function ServerMetrics({ stats: serverStats, running, total, className }: Props) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
   const summary = `CPU ${serverStats.cpu.value} · RAM ${serverStats.ram.value.replace(' ', '')} · Disk ${serverStats.disk.value.replace(' ', '')} · ${running}/${total} active`

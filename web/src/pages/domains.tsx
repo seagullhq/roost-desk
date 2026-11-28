@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useApp } from '../lib/app-context'
+import { newId } from '../lib/id'
 import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site, type SiteType } from '../lib/sites'
 import { Button } from '../components/ui/button'
 import { ConfirmDialog } from '../components/ui/confirm-dialog'
@@ -17,6 +18,12 @@ const VIEWS: { id: View; label: string }[] = [
 const TYPE_LABEL: Record<SiteType, string> = { service: 'Service', static: 'Static', php: 'PHP' }
 
 export default function Domains() {
+  const { resources } = useApp()
+  // the editor starts from the services: begin again when their list changes
+  return <DomainsEditor key={resources.map(r => r.id).join()} />
+}
+
+function DomainsEditor() {
   const { resources } = useApp()
   // two views of the same data: the form rewrites the text, the text updates the form when valid
   const [sites, setSites] = useState<Site[]>(() => initialSites(resources))
@@ -69,7 +76,7 @@ export default function Domains() {
   }
 
   const addSite = (type: SiteType) => {
-    const id = crypto.randomUUID()
+    const id = newId()
     // local placeholder domain: the block shows up in the text right away, rename it in the detail
     commit([...sites, defaultSite(type, id, `new-${sites.length + 1}.localhost`)])
     // stay on the current view: the block appears in text and table

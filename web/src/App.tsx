@@ -3,6 +3,7 @@ import { AppLayout } from './components/layout/app-layout'
 import Dashboard from './pages/dashboard'
 import Services from './pages/services'
 import Service from './pages/service'
+import NewService, { EditService } from './pages/new-service'
 import Domains from './pages/domains'
 import Databases from './pages/databases'
 import Files from './pages/files'
@@ -17,6 +18,8 @@ export default function App() {
       <Switch>
         <Route path="/" component={Dashboard} />
         <Route path="/services" component={Services} />
+        <Route path="/services/new" component={NewService} />
+        <Route path="/services/:id/edit" component={EditService} />
         <Route path="/services/:id" component={Service} />
         <Route path="/domains" component={Domains} />
         <Route path="/databases" component={Databases} />

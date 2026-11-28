@@ -7,7 +7,7 @@ import { focusRing } from '../ui/focus'
 import { ResourceRow, type ResourceAction } from './resource-row'
 
 export function ResourceList({ include = () => true }: { include?: (r: Resource) => boolean }) {
-  const { resources, deploys, environment, setEnvironment, run, requestDeploy } = useApp()
+  const { resources, loading, loadError, environment, setEnvironment, run, requestDeploy } = useApp()
   const [, navigate] = useLocation()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<'all' | Status>('all')
@@ -42,10 +42,15 @@ export function ResourceList({ include = () => true }: { include?: (r: Resource)
           <option value="running">Running</option>
           <option value="building">Building</option>
           <option value="stopped">Stopped</option>
+          <option value="failed">Failed</option>
         </select>
       </div>
 
-      {visible.length === 0 ? (
+      {loadError ? (
+        <p role="alert" className="py-10 text-center text-red-700">Services unavailable: {loadError}</p>
+      ) : loading ? (
+        <p role="status" className="py-10 text-center text-slate-500">Loading…</p>
+      ) : visible.length === 0 ? (
         <p className="py-10 text-center text-slate-500">No resources match the filters.</p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -53,7 +58,6 @@ export function ResourceList({ include = () => true }: { include?: (r: Resource)
             <ResourceRow
               key={r.id}
               resource={r}
-              deploys={deploys[r.id] ?? []}
               onOpen={() => navigate(`/services/${r.id}`)}
               onDeploy={() => requestDeploy(r)}
               onAction={(a: ResourceAction) => run(r, a)}

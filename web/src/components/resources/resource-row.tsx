@@ -1,29 +1,32 @@
 import { useId, useState } from 'react'
 import { ChevronDown, Play, RotateCw, Square } from 'lucide-react'
-import type { Deploy, Resource, SourceType, Status } from '../../lib/roost-desk-data'
+import type { Resource, SourceType, Status } from '../../lib/roost-desk-data'
+import { useSession } from '../../lib/auth'
+import type { Tone } from '../ui/badge'
 import { Button } from '../ui/button'
 
 export type ResourceAction = 'start' | 'stop' | 'restart'
 
-export const statusLabel: Record<Status, string> = { running: 'Running', building: 'Building', stopped: 'Stopped' }
-const dot: Record<Status, string> = { running: 'bg-green-600', building: 'bg-amber-600', stopped: 'bg-slate-400' }
-export const sourceLabel: Record<SourceType, string> = { git: 'Git', image: 'Image', template: 'Template', static: 'Static' }
+export const statusLabel: Record<Status, string> = { running: 'Running', building: 'Working', stopped: 'Stopped', failed: 'Failed' }
+export const statusTone: Record<Status, Tone> = { running: 'success', building: 'warning', stopped: 'neutral', failed: 'danger' }
+const dot: Record<Status, string> = { running: 'bg-green-600', building: 'bg-amber-600', stopped: 'bg-slate-400', failed: 'bg-red-600' }
+export const sourceLabel: Record<SourceType, string> = { git: 'Git', image: 'Image', compose: 'Compose', template: 'Template', static: 'Static' }
 
 type Props = {
   resource: Resource
-  deploys: Deploy[]
   onOpen: () => void
   onDeploy: () => void
   onAction: (a: ResourceAction) => void
 }
 
 // compact row (48px): name link, domain, status, main action. The chevron opens key fields.
-export function ResourceRow({ resource: r, deploys, onOpen, onDeploy, onAction }: Props) {
+export function ResourceRow({ resource: r, onOpen, onDeploy, onAction }: Props) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
   const source: SourceType = r.sourceType ?? (r.kind === 'app' ? 'git' : 'image')
-  const canDeploy = r.kind === 'app' && (source === 'git' || source === 'image')
-  const live = deploys.find(d => d.status === 'live') ?? deploys[0]
+  // actions are for administrators: the server enforces it
+  const admin = useSession()?.role === 'admin'
+  const canDeploy = admin && r.status !== 'building' && r.kind === 'app' && source !== 'template' && source !== 'static'
   const stopped = r.status === 'stopped'
 
   return (
@@ -66,14 +69,13 @@ export function ResourceRow({ resource: r, deploys, onOpen, onDeploy, onAction }
         <div id={detailsId} className="grid gap-x-6 gap-y-1 border-t border-slate-200 px-3 py-2 text-sm sm:grid-cols-3">
           <p className="sm:hidden"><span className="text-slate-500">Domain: </span>{r.domain}</p>
           <p><span className="text-slate-500">Source: </span>{sourceLabel[source]} · {r.source}</p>
-          <p><span className="text-slate-500">Resources: </span>{r.ram} · CPU {r.cpu}</p>
-          <p><span className="text-slate-500">Last deploy: </span>{live && r.kind === 'app' && source !== 'template' ? `${live.commit} · ${live.ago}` : 'not applicable'}</p>
-          <div className="flex items-center gap-1 sm:col-span-3">
+          <p><span className="text-slate-500">Project: </span>{r.project}</p>
+          {admin && <div className="flex items-center gap-1 sm:col-span-3">
             {stopped
               ? <Button variant="outline" aria-label={`Start ${r.name}`} title="Start" onClick={() => onAction('start')}><Play size={14} /></Button>
               : <Button variant="outline" aria-label={`Stop ${r.name}`} title="Stop" onClick={() => onAction('stop')}><Square size={14} /></Button>}
             <Button variant="outline" aria-label={`Restart ${r.name}`} title="Restart" onClick={() => onAction('restart')}><RotateCw size={14} /></Button>
-          </div>
+          </div>}
         </div>
       )}
     </li>

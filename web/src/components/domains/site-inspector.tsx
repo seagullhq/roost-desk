@@ -1,5 +1,7 @@
 import type { ReactNode, RefObject } from 'react'
+import { Link } from 'wouter'
 import { Trash2 } from 'lucide-react'
+import { filesHref } from '../../lib/files'
 import type { Resource } from '../../lib/roost-desk-data'
 import { certStatus, validate, type FieldErrors, type Site, type SiteType } from '../../lib/sites'
 import { Badge } from '../ui/badge'
@@ -97,6 +99,12 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
               className={`${inputClass} ${borderFor(errors.root)}`}
             />
           </Field>
+        )}
+
+        {(site.type === 'static' || site.type === 'php') && !errors.root && (
+          <Link href={filesHref(site.root.trim())} className={`self-start text-xs text-indigo-700 underline ${focusRing}`}>
+            Browse folder
+          </Link>
         )}
 
         {site.type === 'php' && (
