@@ -1,0 +1,69 @@
+version: '3'
+
+tasks:
+  default:
+    desc: Mostra i task disponibili
+    cmds:
+      - task --list
+
+  web:install:
+    desc: Installa dipendenze web con pnpm
+    dir: web
+    cmds:
+      - pnpm install --frozen-lockfile
+    sources:
+      - package.json
+      - pnpm-lock.yaml
+    generates:
+      - node_modules/.modules.yaml
+
+  web:build:
+    desc: Build web + compressione (.br/.gz)
+    dir: web
+    deps: [web:install]
+    cmds:
+      - pnpm run build
+    sources:
+      - src/**/*
+      - public/**/*
+      - index.html
+      - vite.config.ts
+      - scripts/compress.mjs
+    generates:
+      - dist/**/*
+
+  web:dev:
+    desc: Avvia Vite dev server
+    dir: web
+    deps: [web:install]
+    cmds:
+      - pnpm run dev
+
+  web:test:
+    desc: Esegue i test web (vitest)
+    dir: web
+    deps: [web:install]
+    cmds:
+      - pnpm test
+
+  build:
+    desc: Compila il binario Go (con web)
+    deps: [web:build]
+    cmds:
+      - go build -o roost-desk .
+    sources:
+      - main.go
+      - go.mod
+    generates:
+      - roost-desk
+
+  run:
+    desc: Avvia il server Go (con web)
+    deps: [web:build]
+    cmds:
+      - go run .
+
+  clean:
+    desc: Rimuove dist e binario
+    cmds:
+      - rm -rf web/dist roost-desk

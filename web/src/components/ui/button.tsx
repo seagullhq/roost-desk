@@ -1,0 +1,37 @@
+import type { ButtonHTMLAttributes } from 'react'
+import { cn } from '../../lib/cn'
+import { focusRing } from './focus'
+
+type Variant = 'ghost' | 'outline' | 'primary'
+// icon: 44px su touch, 32px da md in su (target WCAG 2.5.5 AAA su mobile)
+type Size = 'icon' | 'md' | 'sm'
+
+const variants: Record<Variant, string> = {
+  ghost: 'border border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+  outline: 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+  primary: 'border border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-500',
+}
+
+const sizes: Record<Size, string> = {
+  icon: 'min-h-11 min-w-11 md:min-h-8 md:min-w-8',
+  md: 'min-h-11 px-3 text-sm md:min-h-8',
+  sm: 'h-8 px-2.5 text-xs',
+}
+
+type Props = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }
+
+export function Button({ variant = 'ghost', size = 'icon', className, type = 'button', ...props }: Props) {
+  return (
+    <button
+      type={type}
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center gap-2 rounded-md transition-colors disabled:pointer-events-none disabled:opacity-50',
+        variants[variant],
+        sizes[size],
+        focusRing,
+        className,
+      )}
+      {...props}
+    />
+  )
+}

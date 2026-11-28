@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* scrollbar discreta e leggibile (WCAG 1.4.11: pollice 3:1 su bianco, slate-500 = 4.76:1).
+   Proprietà standard per Firefox, Chrome 121+ e Safari 26.2+; WebKit solo come fallback.
+   Lo scrollbar-gutter stabile evita che il contenuto si sposti quando la barra compare. */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #64748b transparent;
+  scrollbar-gutter: stable;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: #64748b;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+}

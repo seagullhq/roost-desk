@@ -1,0 +1,18 @@
+# Go binary
+/roost-desk
+
+# Task cache
+.task/
+
+# Web (see also web/.gitignore)
+web/node_modules/
+web/dist/
+
+# Env, logs, editor, OS
+.env
+.env.*
+!.env.example
+*.log
+.idea/
+.vscode/
+.DS_Store
