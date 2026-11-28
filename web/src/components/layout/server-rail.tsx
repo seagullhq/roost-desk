@@ -2,22 +2,22 @@ import type { ReactNode } from 'react'
 import { Box, Cpu, HardDrive, MemoryStick } from 'lucide-react'
 import { serverStats } from '../../lib/roost-desk-data'
 
-// pannello destro da xl (sticky). Sotto xl i moduli vanno in fondo al contenuto, nello stesso ordine.
+// right panel from xl (sticky). Below xl the modules go after the content, in the same order.
 export function ServerRail({ children }: { children: ReactNode }) {
   return (
-    <aside aria-label="Pannello laterale" className="scroll-thin mt-6 space-y-6 xl:mt-0 xl:sticky xl:top-0 xl:max-h-[calc(100dvh-8rem)] xl:self-start xl:overflow-y-auto">
+    <aside aria-label="Side panel" className="scroll-thin mt-6 space-y-6 xl:mt-0 xl:sticky xl:top-0 xl:max-h-[calc(100dvh-8rem)] xl:self-start xl:overflow-y-auto">
       {children}
     </aside>
   )
 }
 
-// card del server: solo da xl (sotto, la striscia in alto la mostra già)
+// server card: from xl only (below, the top strip already shows it)
 export function ServerStatsSection({ running, total }: { running: number; total: number }) {
   const rows = [
     { icon: Cpu, label: 'CPU', value: serverStats.cpu.value, foot: serverStats.cpu.foot },
     { icon: MemoryStick, label: 'RAM', value: serverStats.ram.value, foot: serverStats.ram.foot },
-    { icon: HardDrive, label: 'Disco', value: serverStats.disk.value, foot: serverStats.disk.foot },
-    { icon: Box, label: 'Servizi attivi', value: `${running} / ${total}`, foot: 'in esecuzione' },
+    { icon: HardDrive, label: 'Disk', value: serverStats.disk.value, foot: serverStats.disk.foot },
+    { icon: Box, label: 'Active services', value: `${running} / ${total}`, foot: 'running' },
   ]
   return (
     <section aria-labelledby="server-title" className="hidden xl:block">

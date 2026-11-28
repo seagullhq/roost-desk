@@ -19,7 +19,7 @@ type Props = {
   onDelete: () => void
 }
 
-// Pannello di dettaglio del sito selezionato: tutti i campi del tipo, senza scorrimento della pagina
+// Detail panel of the selected site: all fields for the type, no page scroll
 export function SiteInspector({ site, sites, resources, domainRef, onPatch, onChangeType, onDelete }: Props) {
   const errors: FieldErrors = validate(site, sites)
   const cert = certStatus(site.domain)
@@ -29,18 +29,18 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
     <form aria-labelledby="site-title" onSubmit={e => e.preventDefault()} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="site-title" tabIndex={-1} className="min-w-0 truncate text-sm font-semibold text-slate-900">
-          {site.domain.trim() || 'Nuovo sito'}
+          {site.domain.trim() || 'New site'}
         </h2>
         {site.domain.trim() && <Badge tone={cert.tone}>{cert.text}</Badge>}
       </div>
 
       <div className="grid gap-4">
-        <Field label="Dominio" id="f-domain" error={errors.domain}>
+        <Field label="Domain" id="f-domain" error={errors.domain}>
           <input
             id="f-domain"
             ref={domainRef}
             value={site.domain}
-            placeholder="app.tuodominio.it"
+            placeholder="app.yourdomain.com"
             onChange={e => onPatch({ domain: e.target.value.trim() })}
             aria-invalid={!!errors.domain}
             aria-describedby={errors.domain ? 'e-domain' : undefined}
@@ -48,16 +48,16 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
           />
         </Field>
 
-        <Field label="Tipo di sito" id="f-type">
+        <Field label="Site type" id="f-type">
           <select id="f-type" value={site.type} onChange={e => onChangeType(e.target.value as SiteType)} className={`${inputClass} border-slate-200`}>
-            <option value="service">Servizio (container o app)</option>
-            <option value="static">Statico (file HTML)</option>
-            <option value="php">PHP (WordPress e simili)</option>
+            <option value="service">Service (container or app)</option>
+            <option value="static">Static (HTML files)</option>
+            <option value="php">PHP (WordPress and similar)</option>
           </select>
         </Field>
 
         {site.type === 'service' && (<>
-          <Field label="Destinazione" id="f-upstream" error={errors.upstream}>
+          <Field label="Destination" id="f-upstream" error={errors.upstream}>
             <select
               id="f-upstream"
               value={site.upstream}
@@ -66,13 +66,13 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
               aria-describedby={errors.upstream ? 'e-upstream' : undefined}
               className={`${inputClass} ${borderFor(errors.upstream)}`}
             >
-              <option value="">Scegli un servizio</option>
+              <option value="">Choose a service</option>
               {targets.map(t => (
-                <option key={t.id} value={`${t.id}:${t.port}`}>{t.name} · porta {t.port}</option>
+                <option key={t.id} value={`${t.id}:${t.port}`}>{t.name} · port {t.port}</option>
               ))}
             </select>
           </Field>
-          <Field label="Percorso di controllo (opzionale)" id="f-health" error={errors.healthUri}>
+          <Field label="Health check path (optional)" id="f-health" error={errors.healthUri}>
             <input
               id="f-health"
               value={site.healthUri}
@@ -86,11 +86,11 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
         </>)}
 
         {(site.type === 'static' || site.type === 'php') && (
-          <Field label="Cartella sul server" id="f-root" error={errors.root}>
+          <Field label="Folder on server" id="f-root" error={errors.root}>
             <input
               id="f-root"
               value={site.root}
-              placeholder="/srv/sito"
+              placeholder="/srv/site"
               onChange={e => onPatch({ root: e.target.value.trim() })}
               aria-invalid={!!errors.root}
               aria-describedby={errors.root ? 'e-root' : undefined}
@@ -115,26 +115,26 @@ export function SiteInspector({ site, sites, resources, domainRef, onPatch, onCh
       </div>
 
       <fieldset className="flex flex-col gap-2 border-t border-slate-100 pt-3">
-        <legend className="mb-1 text-xs font-medium text-slate-700">Opzioni</legend>
+        <legend className="mb-1 text-xs font-medium text-slate-700">Options</legend>
         <Check id="o-sec" checked={site.securityHeaders} onChange={v => onPatch({ securityHeaders: v })}>
-          Intestazioni di sicurezza (HSTS, nosniff, X-Frame-Options) e nascondi la versione del server
+          Security headers (HSTS, nosniff, X-Frame-Options) and hide the server version
         </Check>
         {site.type === 'static' && (
           <Check id="o-spa" checked={site.spa} onChange={v => onPatch({ spa: v })}>
-            Applicazione a pagina singola: ogni percorso sconosciuto risponde con index.html
+            Single-page app: every unknown path responds with index.html
           </Check>
         )}
         {site.type === 'php' && (
           <Check id="o-xml" checked={site.blockXmlrpc} onChange={v => onPatch({ blockXmlrpc: v })}>
-            Blocca xmlrpc.php (vettore di attacco comune di WordPress)
+            Block xmlrpc.php (common WordPress attack vector)
           </Check>
         )}
       </fieldset>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-        <p className="text-xs text-slate-500">La compressione (zstd, gzip) è sempre attiva.</p>
+        <p className="text-xs text-slate-500">Compression (zstd, gzip) is always on.</p>
         <Button size="md" onClick={onDelete} className={`min-h-11 px-3 text-xs text-red-700 md:min-h-8 ${focusRing}`}>
-          <Trash2 size={14} aria-hidden="true" /> Elimina sito
+          <Trash2 size={14} aria-hidden="true" /> Delete site
         </Button>
       </div>
     </form>

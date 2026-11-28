@@ -3,14 +3,14 @@ import { ChevronDown } from 'lucide-react'
 import { navigation, type Section } from '../lib/roost-desk-data'
 import { focusRing } from './ui/focus'
 
-// id della nav: il toggle lo referenzia con aria-controls
+// nav id: the toggle references it with aria-controls
 export const NAV_ID = 'sidebar-nav'
 
 type Props = {
   collapsed: boolean
-  section: Section
+  section?: Section
   onSelect: (section: Section) => void
-  // stato dei sottomenu tenuto dal genitore: true = chiuso. Assente = tutti aperti.
+  // submenu state held by the parent: true = closed. Missing = all open.
   closedGroups?: Record<string, boolean>
   onToggleGroup?: (id: string) => void
 }
@@ -18,18 +18,18 @@ type Props = {
 type NavItem = (typeof navigation)[number]
 type Group = { item: NavItem; children: NavItem[] }
 
-// le voci con child: true seguono il padre e finiscono nel suo sottomenu
+// items with child: true follow their parent and go in its submenu
 const groups: Group[] = navigation.reduce<Group[]>((acc, item) => {
   if (item.child) acc[acc.length - 1]?.children.push(item)
   else acc.push({ item, children: [] })
   return acc
 }, [])
 
-// Le etichette restano nel DOM (nome accessibile invariato) e vengono chiuse con max-width + opacity.
-// Il ritardo le fa seguire la larghezza della sidebar: in chiusura il testo resta mentre la sidebar si restringe,
-// in apertura compare solo quando c'è spazio. Stessa durata e curva della larghezza (300ms, ease-in-out).
+// Labels stay in the DOM (accessible name unchanged) and are collapsed with max-width + opacity.
+// The delay makes them follow the sidebar width: on collapse text stays while the sidebar shrinks,
+// on expand it appears only once there is room. Same duration and curve as the width (300ms, ease-in-out).
 const labelBase = 'min-w-0 overflow-hidden whitespace-nowrap transition-[opacity,max-width] ease-in-out motion-reduce:transition-none motion-reduce:delay-0'
-// chiusura: il testo resta un attimo mentre la sidebar si restringe. apertura: compare insieme alla larghezza.
+// collapse: text lingers while the sidebar shrinks. expand: appears along with the width.
 const timing = (collapsed: boolean) => (collapsed ? 'delay-150 duration-150' : 'delay-0 duration-200')
 const labelOpen = 'max-w-48 opacity-100'
 const labelClosed = 'max-w-0 opacity-0'
@@ -39,14 +39,14 @@ export function Sidebar({ collapsed, section, onSelect, closedGroups = {}, onTog
 
   return (
     <div className="flex h-full flex-col">
-      {/* stessa altezza (h-14) e bordo della topbar: la linea prosegue senza salti */}
-      {/* padding fisso: il margine sinistro non cambia durante l'animazione, "f." resta sull'asse delle icone */}
+      {/* same height (h-14) and border as the topbar: the line continues without jumps */}
+      {/* fixed padding: the left margin doesn't change during the animation, "r." stays on the icon axis */}
       <div className="relative -mx-3 -mt-3 mb-3 flex h-14 items-center overflow-hidden border-b border-slate-200 px-5 text-base font-bold tracking-tight">
-        <span aria-hidden="true" className={`absolute left-5 whitespace-nowrap transition-opacity ease-in-out motion-reduce:transition-none motion-reduce:delay-0 ${collapsed ? 'opacity-100' : 'opacity-0'} ${timing(collapsed)}`}>f.</span>
+        <span aria-hidden="true" className={`absolute left-5 whitespace-nowrap transition-opacity ease-in-out motion-reduce:transition-none motion-reduce:delay-0 ${collapsed ? 'opacity-100' : 'opacity-0'} ${timing(collapsed)}`}>r.</span>
         <span className={`${labelBase} ${collapsed ? labelClosed : labelOpen} ${timing(collapsed)}`}>roost-desk</span>
       </div>
 
-      <nav id={NAV_ID} aria-label="Principale">
+      <nav id={NAV_ID} aria-label="Main">
         <ul className="flex flex-col gap-1">
           {groups.map(({ item, children }) => {
             const hasChildren = children.length > 0
@@ -61,7 +61,7 @@ export function Sidebar({ collapsed, section, onSelect, closedGroups = {}, onTog
                       type="button"
                       aria-expanded={open}
                       aria-controls={subId}
-                      aria-label={`${open ? 'Chiudi' : 'Apri'} il sottomenu di ${item.label}`}
+                      aria-label={`${open ? 'Close' : 'Open'} ${item.label} submenu`}
                       onClick={() => onToggleGroup(item.id)}
                       className={`flex size-11 md:size-8 shrink-0 items-center justify-center rounded text-slate-500 ${focusRing}`}
                     >
@@ -95,7 +95,7 @@ function NavButton({ item, active, collapsed, onSelect, child = false, flush = f
   collapsed: boolean
   onSelect: (s: Section) => void
   child?: boolean
-  // dentro una riga con freccia: niente sfondo proprio, lo dà il contenitore
+  // inside a row with an arrow: no own background, the container provides it
   flush?: boolean
 }) {
   const Icon = item.icon

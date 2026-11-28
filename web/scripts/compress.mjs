@@ -1,4 +1,4 @@
-// Precomprime dist/ in parallelo: .br (brotli q11, modalità testo) e .gz (gzip q9). Zero deps.
+// Precompresses dist/ in parallel: .br (brotli q11, text mode) and .gz (gzip q9). Zero deps.
 import { brotliCompress, gzip, constants } from 'node:zlib'
 import { promisify } from 'node:util'
 import { promises as fs } from 'node:fs'
@@ -8,11 +8,11 @@ const brotli = promisify(brotliCompress)
 const gz = promisify(gzip)
 const dist = path.resolve('dist')
 const exts = new Set(['.html', '.js', '.css', '.svg', '.json', '.txt', '.xml', '.webmanifest'])
-const MIN_SIZE = 256 // file piccoli: la compressione non conviene
+const MIN_SIZE = 256 // small files: compression isn't worth it
 
 const size = n => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`)
 
-// .br / .gz hanno estensione diversa, quindi non vengono ricompressi
+// .br / .gz have a different extension, so they are not recompressed
 const files = (await fs.readdir(dist, { recursive: true })).filter(f => exts.has(path.extname(f)))
 
 const totals = { raw: 0, br: 0, gz: 0 }

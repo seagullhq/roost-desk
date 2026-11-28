@@ -5,14 +5,14 @@ import { cn } from '../../lib/cn'
 
 type Props = { running: number; total: number; className?: string }
 
-// striscia compatta sotto xl: una riga di riepilogo, dettagli a richiesta
+// compact strip below xl: one summary line, details on demand
 export function ServerMetrics({ running, total, className }: Props) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
-  const summary = `CPU ${serverStats.cpu.value} · RAM ${serverStats.ram.value.replace(' ', '')} · Disco ${serverStats.disk.value.replace(' ', '')} · ${running}/${total} attivi`
+  const summary = `CPU ${serverStats.cpu.value} · RAM ${serverStats.ram.value.replace(' ', '')} · Disk ${serverStats.disk.value.replace(' ', '')} · ${running}/${total} active`
 
   return (
-    <section aria-label="Metriche del server" className={cn('mb-5 rounded-lg border border-slate-200 bg-white px-4 py-2', className)}>
+    <section aria-label="Server metrics" className={cn('mb-5 rounded-lg border border-slate-200 bg-white px-4 py-2', className)}>
       <button
         type="button"
         aria-expanded={open}
@@ -27,8 +27,8 @@ export function ServerMetrics({ running, total, className }: Props) {
         <div id={detailsId} className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-slate-200 pt-2 text-[13px] md:grid-cols-4">
           <Item icon={Cpu} label="CPU" value={serverStats.cpu.value} foot={serverStats.cpu.foot} />
           <Item icon={MemoryStick} label="RAM" value={serverStats.ram.value} foot={serverStats.ram.foot} />
-          <Item icon={HardDrive} label="Disco" value={serverStats.disk.value} foot={serverStats.disk.foot} />
-          <Item icon={Box} label="Servizi attivi" value={`${running} / ${total}`} foot="in esecuzione" />
+          <Item icon={HardDrive} label="Disk" value={serverStats.disk.value} foot={serverStats.disk.foot} />
+          <Item icon={Box} label="Active services" value={`${running} / ${total}`} foot="running" />
         </div>
       )}
     </section>

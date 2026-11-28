@@ -2,7 +2,7 @@ import type { HTMLAttributes } from 'react'
 import { cn } from '../../lib/cn'
 
 type Props = HTMLAttributes<HTMLElement> & {
-  // visibile solo con puntatore fine (desktop): su touch la scorciatoia non serve
+  // visible only with a fine pointer (desktop): touch doesn't need the shortcut
   fineOnly?: boolean
 }
 

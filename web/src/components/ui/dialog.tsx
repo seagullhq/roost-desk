@@ -3,11 +3,11 @@ import { useEffect, useRef, type DialogHTMLAttributes } from 'react'
 type Props = Omit<DialogHTMLAttributes<HTMLDialogElement>, 'open'> & {
   open: boolean
   onClose: () => void
-  // chiude cliccando sullo sfondo
+  // closes on backdrop click
   backdropClose?: boolean
 }
 
-// <dialog> nativo: showModal gestisce focus, sfondo inerte, Esc (evento cancel) e ritorno del focus
+// native <dialog>: showModal handles focus, inert backdrop, Esc (cancel event) and focus return
 export function Dialog({ open, onClose, backdropClose = true, children, ...props }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
 

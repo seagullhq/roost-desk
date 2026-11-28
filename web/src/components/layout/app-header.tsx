@@ -21,7 +21,7 @@ export function AppHeader({
   isMobile, collapsed, drawerOpen, environment, unread, notice,
   onToggleSidebar, onOpenPalette, onOpenNotifications,
 }: Props) {
-  const toggleLabel = isMobile ? 'Menu di navigazione' : collapsed ? 'Espandi menu' : 'Comprimi menu'
+  const toggleLabel = isMobile ? 'Navigation menu' : collapsed ? 'Expand menu' : 'Collapse menu'
   const toggleExpanded = isMobile ? drawerOpen : !collapsed
 
   return (
@@ -30,7 +30,7 @@ export function AppHeader({
         {isMobile ? <Menu size={18} /> : collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
       </Button>
 
-      {/* un solo server: il panel gira sullo stesso host, quindi è un'etichetta, non uno switcher */}
+      {/* single server: the panel runs on the same host, so it's a label, not a switcher */}
       <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-slate-200 md:block" />
       <span className="flex min-w-0 items-center gap-1.5 text-sm text-slate-600" title="srv-production-01">
         <Server size={14} className="shrink-0" aria-hidden="true" />
@@ -38,24 +38,24 @@ export function AppHeader({
       </span>
       <span className="hidden sm:inline-flex">
         <Badge tone={environment === 'Production' ? 'warning' : 'neutral'}>
-          <span className="sr-only">Ambiente: </span>{environment}
+          <span className="sr-only">Environment: </span>{environment}
         </Badge>
       </span>
 
       <div className="ml-auto flex items-center gap-2">
-        {/* mobile: icona come menu e campana. Da md: campo con etichetta e scorciatoia, 224×32px */}
+        {/* mobile: icon like menu and bell. From md: field with label and shortcut, 224×32px */}
         <Button
           onClick={onOpenPalette}
-          aria-label="Cerca"
+          aria-label="Search"
           aria-keyshortcuts="Meta+K Control+K"
           className="w-11 justify-center px-0 text-slate-600 md:h-8 md:min-h-0 md:w-56 md:justify-start md:gap-2 md:border-slate-200 md:bg-white md:px-2.5 md:text-slate-500 md:hover:bg-slate-50 md:hover:text-slate-700"
         >
           <Search size={16} aria-hidden="true" className="shrink-0" />
-          <span aria-hidden="true" className="hidden flex-1 truncate text-left md:inline">Cerca…</span>
+          <span aria-hidden="true" className="hidden flex-1 truncate text-left md:inline">Search…</span>
           <Kbd fineOnly aria-hidden="true">⌘K</Kbd>
         </Button>
 
-        <Button onClick={onOpenNotifications} aria-label={unread > 0 ? `Notifiche, ${unread} non lette` : 'Notifiche'} className="relative">
+        <Button onClick={onOpenNotifications} aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} className="relative">
           <Bell size={17} aria-hidden="true" />
           {unread > 0 && (
             <span aria-hidden="true" className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-semibold text-white">
@@ -63,7 +63,7 @@ export function AppHeader({
             </span>
           )}
         </Button>
-        {/* annuncia solo i nuovi eventi, non ogni aggiornamento */}
+        {/* announces new events only, not every update */}
         <p role="status" className="sr-only">{notice}</p>
       </div>
     </header>

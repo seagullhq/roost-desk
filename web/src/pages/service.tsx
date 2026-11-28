@@ -1,13 +1,15 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
+import { Link, useLocation } from 'wouter'
+import { useApp } from '../lib/app-context'
 import { ArrowLeft } from 'lucide-react'
-import { certificates, type Deploy, type Resource, type SourceType } from '../../lib/roost-desk-data'
-import { Badge } from '../ui/badge'
-import { Button } from '../ui/button'
-import { DeployHistory } from './deploy-history'
-import { sourceLabel, statusLabel, type ResourceAction } from './resource-row'
+import { certificates, type Deploy, type Resource, type SourceType } from '../lib/roost-desk-data'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { DeployHistory } from '../components/resources/deploy-history'
+import { sourceLabel, statusLabel, type ResourceAction } from '../components/resources/resource-row'
 
-type Tab = 'panoramica' | 'deploy' | 'log' | 'domini' | 'impostazioni'
-const tabName: Record<Tab, string> = { panoramica: 'Panoramica', deploy: 'Deploy', log: 'Log', domini: 'Domini', impostazioni: 'Impostazioni' }
+type Tab = 'overview' | 'deploy' | 'log' | 'domains' | 'settings'
+const tabName: Record<Tab, string> = { overview: 'Overview', deploy: 'Deploy', log: 'Logs', domains: 'Domains', settings: 'Settings' }
 
 type Props = {
   resource: Resource
@@ -18,14 +20,33 @@ type Props = {
   onAction: (a: ResourceAction) => void
 }
 
-// pagina dedicata del servizio: intestazione, percorso, schede (APG tabs con frecce, Home, End)
-export function ServicePage({ resource: r, deploys, onBack, onDeploy, onRollback, onAction }: Props) {
+export default function Service({ params }: { params: { id: string } }) {
+  const { resources, deploys, run, requestDeploy, requestRollback } = useApp()
+  const [, navigate] = useLocation()
+  const r = resources.find(x => x.id === params.id)
+  if (!r) return <p className="text-slate-500">Service not found. <Link href="/services" className="text-indigo-600 underline">Back to list</Link></p>
+
+  return (
+    <ServiceDetail
+      key={r.id}
+      resource={r}
+      deploys={deploys[r.id] ?? []}
+      onBack={() => navigate('/services')}
+      onDeploy={() => requestDeploy(r)}
+      onRollback={d => requestRollback(r, d)}
+      onAction={a => run(r, a)}
+    />
+  )
+}
+
+// dedicated service page: header, breadcrumb, tabs (APG tabs with arrows, Home, End)
+function ServiceDetail({ resource: r, deploys, onBack, onDeploy, onRollback, onAction }: Props) {
   const source: SourceType = r.sourceType ?? (r.kind === 'app' ? 'git' : 'image')
   const isDeployable = r.kind === 'app' && (source === 'git' || source === 'image')
   const tabs: Tab[] = isDeployable
-    ? ['panoramica', 'deploy', 'log', 'domini', 'impostazioni']
-    : r.kind === 'app' ? ['panoramica', 'log', 'domini', 'impostazioni'] : ['panoramica', 'log', 'impostazioni']
-  const [tab, setTab] = useState<Tab>('panoramica')
+    ? ['overview', 'deploy', 'log', 'domains', 'settings']
+    : r.kind === 'app' ? ['overview', 'log', 'domains', 'settings'] : ['overview', 'log', 'settings']
+  const [tab, setTab] = useState<Tab>('overview')
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
   const live = deploys.find(d => d.status === 'live') ?? deploys[0]
   const cert = certificates.find(c => c.domain === r.domain)
@@ -45,9 +66,9 @@ export function ServicePage({ resource: r, deploys, onBack, onDeploy, onRollback
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="Percorso" className="flex items-center gap-2 text-sm text-slate-500">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-slate-500">
         <Button variant="ghost" size="md" className="px-2 text-sm" onClick={onBack}>
-          <ArrowLeft size={14} aria-hidden="true" /> Servizi
+          <ArrowLeft size={14} aria-hidden="true" /> Services
         </Button>
         <span aria-hidden="true">/</span>
         <span className="truncate text-slate-700" aria-current="page">{r.name}</span>
@@ -63,11 +84,11 @@ export function ServicePage({ resource: r, deploys, onBack, onDeploy, onRollback
           <p className="mt-1 text-sm text-slate-500">{r.domain} · {r.source}</p>
         </div>
         {isDeployable && (
-          <Button variant="primary" size="md" className="px-4" onClick={onDeploy} aria-label={`Deploy di ${r.name}`}>Deploy</Button>
+          <Button variant="primary" size="md" className="px-4" onClick={onDeploy} aria-label={`Deploy ${r.name}`}>Deploy</Button>
         )}
       </header>
 
-      <div role="tablist" aria-label="Sezioni del servizio" onKeyDown={onKey} className="flex gap-1 overflow-x-auto border-b border-slate-200">
+      <div role="tablist" aria-label="Service sections" onKeyDown={onKey} className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map(t => (
           <button
             key={t}
@@ -87,17 +108,17 @@ export function ServicePage({ resource: r, deploys, onBack, onDeploy, onRollback
       </div>
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="rounded-lg focus:outline-none focus-visible:outline-2 focus-visible:outline-indigo-600">
-        {tab === 'panoramica' && (
+        {tab === 'overview' && (
           <dl className="grid gap-x-8 gap-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2">
-            <div><dt className="text-slate-500">Sorgente</dt><dd className="text-slate-900">{sourceLabel[source]} · {r.source}</dd></div>
-            <div><dt className="text-slate-500">Dominio</dt><dd className="text-slate-900">{r.domain}</dd></div>
-            <div><dt className="text-slate-500">Porta</dt><dd className="tabular-nums text-slate-900">{r.port}</dd></div>
-            <div><dt className="text-slate-500">Risorse</dt><dd className="tabular-nums text-slate-900">{r.ram} · CPU {r.cpu}</dd></div>
+            <div><dt className="text-slate-500">Source</dt><dd className="text-slate-900">{sourceLabel[source]} · {r.source}</dd></div>
+            <div><dt className="text-slate-500">Domain</dt><dd className="text-slate-900">{r.domain}</dd></div>
+            <div><dt className="text-slate-500">Port</dt><dd className="tabular-nums text-slate-900">{r.port}</dd></div>
+            <div><dt className="text-slate-500">Resources</dt><dd className="tabular-nums text-slate-900">{r.ram} · CPU {r.cpu}</dd></div>
             {source === 'template' && (
-              <div><dt className="text-slate-500">Aggiornamenti</dt><dd><Badge tone="warning">Aggiornamento disponibile</Badge></dd></div>
+              <div><dt className="text-slate-500">Updates</dt><dd><Badge tone="warning">Update available</Badge></dd></div>
             )}
             {live && isDeployable && (
-              <div><dt className="text-slate-500">Ultimo deploy</dt><dd className="text-slate-900"><code className="font-mono">{live.commit}</code> · {live.branch} · {live.ago}</dd></div>
+              <div><dt className="text-slate-500">Last deploy</dt><dd className="text-slate-900"><code className="font-mono">{live.commit}</code> · {live.branch} · {live.ago}</dd></div>
             )}
           </dl>
         )}
@@ -107,22 +128,22 @@ export function ServicePage({ resource: r, deploys, onBack, onDeploy, onRollback
           </div>
         )}
         {tab === 'log' && (
-          <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">Log di build e di runtime non sono ancora collegati in questa demo.</p>
+          <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">Build and runtime logs are not wired up in this demo yet.</p>
         )}
-        {tab === 'domini' && (
+        {tab === 'domains' && (
           <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
             <p className="font-medium text-slate-900">{r.domain}</p>
             <p className="mt-1 text-slate-600">
-              {cert ? `Certificato valido · scade tra ${cert.days} giorni` : 'Nessun certificato registrato'}
+              {cert ? `Valid certificate · expires in ${cert.days} days` : 'No certificate registered'}
             </p>
           </div>
         )}
-        {tab === 'impostazioni' && (
+        {tab === 'settings' && (
           <div className="flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-4">
             {r.status === 'stopped'
-              ? <Button variant="outline" size="md" onClick={() => onAction('start')}>Avvia</Button>
-              : <Button variant="outline" size="md" onClick={() => onAction('stop')}>Ferma</Button>}
-            <Button variant="outline" size="md" onClick={() => onAction('restart')}>Riavvia</Button>
+              ? <Button variant="outline" size="md" onClick={() => onAction('start')}>Start</Button>
+              : <Button variant="outline" size="md" onClick={() => onAction('stop')}>Stop</Button>}
+            <Button variant="outline" size="md" onClick={() => onAction('restart')}>Restart</Button>
           </div>
         )}
       </div>

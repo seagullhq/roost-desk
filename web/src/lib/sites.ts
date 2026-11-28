@@ -1,43 +1,43 @@
 import { certificates, type Resource } from './roost-desk-data'
 
-// Stato del certificato: testo sempre presente, il tono colora solo il badge.
+// Certificate status: text is always present, tone only colors the badge.
 export function certStatus(domain: string): { tone: 'success' | 'warning' | 'neutral'; text: string } {
   const cert = certificates.find(c => c.domain === domain.trim())
-  if (!cert) return { tone: 'neutral', text: 'SSL automatico' }
-  if (cert.days < 14) return { tone: 'warning', text: `In scadenza · ${cert.days} giorni` }
-  return { tone: 'success', text: `Valido · ${cert.days} giorni` }
+  if (!cert) return { tone: 'neutral', text: 'Automatic SSL' }
+  if (cert.days < 14) return { tone: 'warning', text: `Expiring · ${cert.days} days` }
+  return { tone: 'success', text: `Valid · ${cert.days} days` }
 }
 
-// Destinazione in una riga, per la tabella
+// One-line destination, for the table
 export function destinationText(s: Site): string {
-  if (s.type === 'service') return s.upstream || 'da impostare'
-  if (s.type === 'static') return s.root || 'cartella da impostare'
+  if (s.type === 'service') return s.upstream || 'not set'
+  if (s.type === 'static') return s.root || 'folder not set'
   return s.phpUpstream
 }
 
-// Siti del pannello. Il Caddyfile e i campi del modulo sono due viste dello stesso dato:
-// il testo si legge con parseCaddyfile, il modulo si riscrive con toCaddyfile.
-// Le direttive che il modulo non conosce restano in `extra` e tornano nel testo intatte.
+// Panel sites. The Caddyfile and the form fields are two views of the same data:
+// text is read with parseCaddyfile, the form writes it back with toCaddyfile.
+// Directives the form doesn't know stay in `extra` and return to the text untouched.
 export type SiteType = 'service' | 'static' | 'php'
 
 export type Site = {
   id: string
   domain: string
   type: SiteType
-  // service: reverse_proxy verso host:porta, health check opzionale
+  // service: reverse_proxy to host:port, optional health check
   upstream: string
   healthUri: string
-  // static e php: cartella del sito sul server
+  // static and php: site folder on the server
   root: string
-  // static: fallback su index.html per le single-page app
+  // static: fallback to index.html for single-page apps
   spa: boolean
-  // php: php-fpm come host:porta oppure unix//percorso.sock
+  // php: php-fpm as host:port or unix//path.sock
   phpUpstream: string
-  // php: blocca xmlrpc.php (vettore di attacco comune di WordPress)
+  // php: block xmlrpc.php (common WordPress attack vector)
   blockXmlrpc: boolean
-  // tutti i tipi: intestazioni di sicurezza e rimozione di Server
+  // all types: security headers and Server removal
   securityHeaders: boolean
-  // righe del Caddyfile che il modulo non modella, senza il rientro del blocco
+  // Caddyfile lines the form doesn't model, without the block indentation
   extra: string[]
 }
 
@@ -69,52 +69,52 @@ export function defaultSite(type: SiteType, id: string, domain = ''): Site {
   }
 }
 
-// I siti iniziali vengono dalle risorse con dominio pubblico. Tutte sono app container: tipo servizio.
+// Initial sites come from resources with a public domain. All are container apps: service type.
 export function initialSites(resources: Resource[]): Site[] {
   return resources
-    .filter(r => r.domain !== 'interno')
+    .filter(r => r.domain !== 'internal')
     .map(r => ({ ...defaultSite('service', r.id, r.domain), upstream: `${r.id}:${r.port}` }))
 }
 
-// Errori per campo: il modulo li mostra accanto ai campi.
+// Per-field errors: the form shows them next to the fields.
 export function validate(site: Site, others: Site[]): FieldErrors {
   const errors: FieldErrors = {}
   const domain = site.domain.trim()
-  if (!domain) errors.domain = 'Inserisci un dominio.'
-  else if (!DOMAIN.test(domain)) errors.domain = 'Dominio non valido, esempio: app.tuodominio.it'
+  if (!domain) errors.domain = 'Enter a domain.'
+  else if (!DOMAIN.test(domain)) errors.domain = 'Invalid domain, example: app.yourdomain.com'
   else if (others.some(o => o.id !== site.id && o.domain.trim().toLowerCase() === domain.toLowerCase())) {
-    errors.domain = 'Questo dominio è già assegnato a un altro sito.'
+    errors.domain = 'This domain is already assigned to another site.'
   }
 
   if (site.type === 'service') {
-    if (!site.upstream) errors.upstream = 'Scegli il servizio di destinazione.'
-    else if (!HOST_PORT.test(site.upstream) || !validPort(site.upstream)) errors.upstream = 'Destinazione non valida, formato servizio:porta.'
-    if (site.healthUri && !ABS_PATH.test(site.healthUri)) errors.healthUri = 'Il percorso deve iniziare con /.'
+    if (!site.upstream) errors.upstream = 'Choose the destination service.'
+    else if (!HOST_PORT.test(site.upstream) || !validPort(site.upstream)) errors.upstream = 'Invalid destination, format service:port.'
+    if (site.healthUri && !ABS_PATH.test(site.healthUri)) errors.healthUri = 'The path must start with /.'
   }
 
   if (site.type === 'static' || site.type === 'php') {
-    if (!ABS_PATH.test(site.root.trim())) errors.root = 'La cartella deve essere un percorso assoluto, esempio /srv/sito.'
+    if (!ABS_PATH.test(site.root.trim())) errors.root = 'The folder must be an absolute path, example /srv/site.'
   }
 
   if (site.type === 'php') {
     const up = site.phpUpstream.trim()
     if (!(SOCKET.test(up) || (HOST_PORT.test(up) && validPort(up)))) {
-      errors.phpUpstream = 'php-fpm non valido: usa servizio:porta oppure unix//percorso.sock.'
+      errors.phpUpstream = 'Invalid php-fpm: use service:port or unix//path.sock.'
     }
   }
 
   return errors
 }
 
-// ---- generazione ----
+// ---- generation ----
 
 const SECURITY_HEADER = ['Strict-Transport-Security "max-age=31536000"', 'X-Content-Type-Options nosniff', 'X-Frame-Options DENY', '-Server']
 
-// Le righe del blocco: ogni voce può essere multilinea (con \t interno per i sottoblocchi)
+// Block lines: each entry may be multiline (with inner \t for sub-blocks)
 function directives(s: Site): string[] {
   const out: string[] = ['encode zstd gzip']
   if (s.securityHeaders) out.push(`header {\n${SECURITY_HEADER.map(h => `\t${h}`).join('\n')}\n}`)
-  // una bozza senza destinazione o cartella non scrive la riga vuota: il testo resta valido
+  // a draft with no destination or folder writes no empty line: the text stays valid
   if (s.type === 'service' && s.upstream) {
     out.push(s.healthUri
       ? `reverse_proxy ${s.upstream} {\n\thealth_uri ${s.healthUri}\n}`
@@ -136,7 +136,7 @@ function directives(s: Site): string[] {
 
 const indentLines = (chunks: string[]) => chunks.flatMap(c => c.split('\n')).map(l => `\t${l}`)
 
-// Genera il Caddyfile da tutti i siti con dominio. Anche i siti con errori ci sono: il testo resta leggibile e correggibile.
+// Builds the Caddyfile from all sites with a domain. Sites with errors are included: the text stays readable and fixable.
 export function toCaddyfile(sites: Site[]): string {
   const withDomain = sites.filter(s => s.domain.trim() !== '')
   if (withDomain.length === 0) return ''
@@ -145,7 +145,7 @@ export function toCaddyfile(sites: Site[]): string {
     .join('\n\n') + '\n'
 }
 
-// ---- lettura ----
+// ---- parsing ----
 
 type Node = { head: string; children: Node[] | null }
 
@@ -208,8 +208,8 @@ function build(domain: string, nodes: Node[], id: string): Site {
   return s
 }
 
-// Legge il Caddyfile. Gli errori sono strutturali (blocchi non chiusi, righe fuori da un sito):
-// con errori il modulo resta sull'ultima versione valida.
+// Parses the Caddyfile. Errors are structural (unclosed blocks, lines outside a site):
+// on errors the form keeps the last valid version.
 export function parseCaddyfile(text: string, previous: Site[] = []): { sites: Site[]; errors: string[] } {
   const errors: string[] = []
   const sites: Site[] = []
@@ -227,7 +227,7 @@ export function parseCaddyfile(text: string, previous: Site[] = []): { sites: Si
       if (t === '' || t.startsWith('#')) continue
       const m = t.match(/^(\S+)\s*\{$/)
       if (!m) {
-        errors.push(`Riga ${n}: atteso "dominio {"`)
+        errors.push(`Line ${n}: expected "domain {"`)
         continue
       }
       domain = m[1]
@@ -257,6 +257,6 @@ export function parseCaddyfile(text: string, previous: Site[] = []): { sites: Si
     root.push({ head: t, children: null })
   }
 
-  if (domain !== null) errors.push(`Riga ${domainLine}: blocco "${domain}" non chiuso`)
+  if (domain !== null) errors.push(`Line ${domainLine}: block "${domain}" not closed`)
   return { sites, errors }
 }

@@ -3,7 +3,7 @@ import type { DeployStatus } from '../../lib/roost-desk-data'
 
 export type FeedItem = { id: string; app: string; text: string; status: DeployStatus; ago: string; ts: number }
 
-const statusLabel: Record<DeployStatus, string> = { live: 'Live', building: 'In build', queued: 'In coda', failed: 'Fallito', previous: 'Sostituito' }
+const statusLabel: Record<DeployStatus, string> = { live: 'Live', building: 'Building', queued: 'Queued', failed: 'Failed', previous: 'Replaced' }
 const statusText: Record<DeployStatus, string> = {
   live: 'text-green-700', building: 'text-amber-800', queued: 'text-slate-600', failed: 'text-red-700', previous: 'text-slate-500',
 }
@@ -13,7 +13,7 @@ const statusDot: Record<DeployStatus, string> = {
 
 const PAGE = 5
 
-// feed dei deploy: fallimenti in cima, poi i più recenti. Tre eventi, poi "Mostra altri" a passi di cinque.
+// deploy feed: failures first, then most recent. Three events, then "Show more" in steps of five.
 export function ActivityFeed({ items }: { items: FeedItem[] }) {
   const [count, setCount] = useState(3)
   const sorted = [...items].sort((a, b) => (a.status === 'failed' ? -1 : 0) - (b.status === 'failed' ? -1 : 0) || b.ts - a.ts)
@@ -21,9 +21,9 @@ export function ActivityFeed({ items }: { items: FeedItem[] }) {
 
   return (
     <section aria-labelledby="feed-title">
-      <h2 id="feed-title" tabIndex={-1} className="mb-2 text-sm font-semibold text-slate-700 focus:outline-none">Attività</h2>
+      <h2 id="feed-title" tabIndex={-1} className="mb-2 text-sm font-semibold text-slate-700 focus:outline-none">Activity</h2>
       {sorted.length === 0 ? (
-        <p className="text-xs text-slate-500">Nessun deploy recente.</p>
+        <p className="text-xs text-slate-500">No recent deploys.</p>
       ) : (
         <ol className="flex min-w-0 flex-col gap-3">
           {visible.map(i => (
@@ -47,7 +47,7 @@ export function ActivityFeed({ items }: { items: FeedItem[] }) {
           onClick={() => setCount(c => c + PAGE)}
           className="mt-2 flex min-h-11 w-full items-center justify-center rounded-md text-sm font-medium text-indigo-600 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 md:min-h-8"
         >
-          Mostra altri ({sorted.length - count})
+          Show more ({sorted.length - count})
         </button>
       )}
     </section>

@@ -1,23 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
-import type { Resource } from '../../lib/roost-desk-data'
-import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site, type SiteType } from '../../lib/sites'
-import { Button } from '../ui/button'
-import { ConfirmDialog } from '../ui/confirm-dialog'
-import { focusRing } from '../ui/focus'
-import { CaddyEditor } from './caddy-editor'
-import { SiteInspector } from './site-inspector'
-import { SitesTable } from './sites-table'
+import { useApp } from '../lib/app-context'
+import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site, type SiteType } from '../lib/sites'
+import { Button } from '../components/ui/button'
+import { ConfirmDialog } from '../components/ui/confirm-dialog'
+import { focusRing } from '../components/ui/focus'
+import { CaddyEditor } from '../components/domains/caddy-editor'
+import { SiteInspector } from '../components/domains/site-inspector'
+import { SitesTable } from '../components/domains/sites-table'
 
 type View = 'sites' | 'text'
 const VIEWS: { id: View; label: string }[] = [
-  { id: 'sites', label: 'Siti' },
+  { id: 'sites', label: 'Sites' },
   { id: 'text', label: 'Caddyfile' },
 ]
-const TYPE_LABEL: Record<SiteType, string> = { service: 'Servizio', static: 'Statico', php: 'PHP' }
+const TYPE_LABEL: Record<SiteType, string> = { service: 'Service', static: 'Static', php: 'PHP' }
 
-export function DomainsPage({ resources }: { resources: Resource[] }) {
-  // due viste dello stesso dato: il modulo riscrive il testo, il testo aggiorna il modulo se è valido
+export default function Domains() {
+  const { resources } = useApp()
+  // two views of the same data: the form rewrites the text, the text updates the form when valid
   const [sites, setSites] = useState<Site[]>(() => initialSites(resources))
   const [text, setText] = useState(() => toCaddyfile(initialSites(resources)))
   const [textErrors, setTextErrors] = useState<string[]>([])
@@ -37,14 +38,14 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
     domainRef.current?.focus()
   }, [selectedId])
 
-  // modifica dal modulo o dalla tabella: aggiorna i siti e riscrive il testo
+  // edit from form or table: updates sites and rewrites the text
   const commit = (next: Site[]) => {
     setSites(next)
     setText(toCaddyfile(next))
     setTextErrors([])
   }
 
-  // modifica dal testo: se è leggibile aggiorna i siti, altrimenti resta sull'ultima versione valida
+  // edit from text: updates sites if parseable, otherwise keeps the last valid version
   const onText = (value: string) => {
     setText(value)
     const parsed = parseCaddyfile(value, sites)
@@ -69,9 +70,9 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
 
   const addSite = (type: SiteType) => {
     const id = crypto.randomUUID()
-    // dominio segnaposto locale: il blocco compare subito nel testo, da rinominare nel dettaglio
-    commit([...sites, defaultSite(type, id, `nuovo-${sites.length + 1}.localhost`)])
-    // resta nella vista corrente: il blocco compare nel testo e nella tabella
+    // local placeholder domain: the block shows up in the text right away, rename it in the detail
+    commit([...sites, defaultSite(type, id, `new-${sites.length + 1}.localhost`)])
+    // stay on the current view: the block appears in text and table
     focusNew.current = true
     setSelectedId(id)
   }
@@ -85,10 +86,10 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
   }
 
   return (
-    <section aria-label="Domini e SSL" className="flex min-h-0 flex-col gap-3">
+    <section aria-label="Domains and SSL" className="flex min-h-0 flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Vista" className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+          <div role="group" aria-label="View" className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
             {VIEWS.map(v => (
               <Button key={v.id} size="md" variant={view === v.id ? 'primary' : 'ghost'} aria-pressed={view === v.id}
                 onClick={() => setView(v.id)} className="min-h-11 px-3 text-xs md:min-h-8">
@@ -104,13 +105,13 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
         </div>
         <p className="text-xs text-slate-500" role="status" aria-live="polite">
           {textErrors.length > 0
-            ? `Testo con ${textErrors.length} errori: il modulo mostra l'ultima versione valida`
-            : broken > 0 ? `${broken} siti con errori` : `${sites.length} siti · Caddy non ancora aggiornato`}
+            ? `Text has ${textErrors.length} errors: the form shows the last valid version`
+            : broken > 0 ? `${broken} sites with errors` : `${sites.length} sites · Caddy not updated yet`}
         </p>
       </header>
 
       {view === 'sites' && (
-        // su schermi grandi: tabella e dettaglio affiancati, ciascuno con scorrimento proprio, senza scorrere la pagina
+        // large screens: table and detail side by side, each with its own scroll, no page scroll
         <div className="grid min-h-0 gap-4 xl:h-[calc(100dvh-11rem)] xl:grid-cols-[minmax(0,1fr)_400px]">
           <div className="scroll-thin min-h-0 overflow-auto rounded-md border border-slate-200 bg-white p-3">
             <SitesTable sites={sites} selectedId={selectedId} onSelect={setSelectedId} filter={filter} onFilter={setFilter} />
@@ -127,7 +128,7 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
                 onDelete={() => setConfirmDelete(true)}
               />
             ) : (
-              <p className="text-xs text-slate-500">Nessun sito selezionato. Aggiungine uno con i pulsanti in alto.</p>
+              <p className="text-xs text-slate-500">No site selected. Add one with the buttons above.</p>
             )}
           </div>
         </div>
@@ -143,20 +144,20 @@ export function DomainsPage({ resources }: { resources: Resource[] }) {
                 {textErrors.map((e, i) => <li key={i}>{e}</li>)}
               </ul>
             ) : (
-              <p className="text-green-700">Testo leggibile · {sites.length} siti</p>
+              <p className="text-green-700">Text is valid · {sites.length} sites</p>
             )}
           </div>
           <p className="text-xs text-slate-500">
-            Anteprima: queste modifiche non sono ancora inviate a Caddy. Le direttive che il modulo non conosce restano nel testo così come sono.
+            Preview: these changes are not sent to Caddy yet. Directives the form doesn't know stay in the text as they are.
           </p>
         </section>
       )}
 
       <ConfirmDialog
         open={confirmDelete}
-        title={`Eliminare ${selected?.domain.trim() || 'questo sito'}?`}
-        description="Il sito sparisce dalla configurazione alla prossima applicazione. Il servizio di destinazione non viene fermato."
-        confirmLabel="Elimina sito"
+        title={`Delete ${selected?.domain.trim() || 'this site'}?`}
+        description="The site is removed from the configuration on the next apply. The destination service is not stopped."
+        confirmLabel="Delete site"
         onConfirm={removeSelected}
         onCancel={() => setConfirmDelete(false)}
       />

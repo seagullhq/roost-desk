@@ -2,12 +2,12 @@ version: '3'
 
 tasks:
   default:
-    desc: Mostra i task disponibili
+    desc: List available tasks
     cmds:
       - task --list
 
   web:install:
-    desc: Installa dipendenze web con pnpm
+    desc: Install web dependencies with pnpm
     dir: web
     cmds:
       - pnpm install --frozen-lockfile
@@ -18,7 +18,7 @@ tasks:
       - node_modules/.modules.yaml
 
   web:build:
-    desc: Build web + compressione (.br/.gz)
+    desc: Web build + compression (.br/.gz)
     dir: web
     deps: [web:install]
     cmds:
@@ -33,21 +33,21 @@ tasks:
       - dist/**/*
 
   web:dev:
-    desc: Avvia Vite dev server
+    desc: Start Vite dev server
     dir: web
     deps: [web:install]
     cmds:
       - pnpm run dev
 
   web:test:
-    desc: Esegue i test web (vitest)
+    desc: Run web tests (vitest)
     dir: web
     deps: [web:install]
     cmds:
       - pnpm test
 
   build:
-    desc: Compila il binario Go (con web)
+    desc: Build the Go binary (with web)
     deps: [web:build]
     cmds:
       - go build -o roost-desk .
@@ -58,12 +58,12 @@ tasks:
       - roost-desk
 
   run:
-    desc: Avvia il server Go (con web)
+    desc: Run the Go server (with web)
     deps: [web:build]
     cmds:
       - go run .
 
   clean:
-    desc: Rimuove dist e binario
+    desc: Remove dist and binary
     cmds:
       - rm -rf web/dist roost-desk

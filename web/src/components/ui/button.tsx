@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn'
 import { focusRing } from './focus'
 
 type Variant = 'ghost' | 'outline' | 'primary'
-// icon: 44px su touch, 32px da md in su (target WCAG 2.5.5 AAA su mobile)
+// icon: 44px on touch, 32px from md up (WCAG 2.5.5 AAA target on mobile)
 type Size = 'icon' | 'md' | 'sm'
 
 const variants: Record<Variant, string> = {

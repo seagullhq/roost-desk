@@ -5,7 +5,8 @@ import { redact } from '@tanstack/redact/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), redact()],
+  // redact only aliases part of the React graph under vitest (two runtimes), so tests use plain React
+  plugins: [react(), tailwindcss(), process.env.VITEST ? null : redact()],
   test: {
     environment: 'jsdom',
   },

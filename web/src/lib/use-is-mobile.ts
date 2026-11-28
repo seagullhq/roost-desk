@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-// sotto 768px la sidebar diventa drawer (stesso breakpoint di shadcn)
+// below 768px the sidebar becomes a drawer (same breakpoint as shadcn)
 const QUERY = '(max-width: 767px)'
 
 export function useIsMobile() {

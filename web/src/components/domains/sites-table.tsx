@@ -1,9 +1,9 @@
 import { certStatus, destinationText, validate, type Site, type SiteType } from '../../lib/sites'
 import { focusRing } from '../ui/focus'
 
-const TYPE_LABEL: Record<SiteType, string> = { service: 'Servizio', static: 'Statico', php: 'PHP' }
+const TYPE_LABEL: Record<SiteType, string> = { service: 'Service', static: 'Static', php: 'PHP' }
 
-// Dot + testo: lo stato si legge anche senza colore (WCAG 1.4.1)
+// Dot + text: status is readable without color too (WCAG 1.4.1)
 const DOT = { success: 'bg-emerald-500', warning: 'bg-amber-600', neutral: 'bg-slate-300' } as const
 
 type Props = {
@@ -22,29 +22,29 @@ export function SitesTable({ sites, selectedId, onSelect, filter, onFilter }: Pr
 
   return (
     <div className="flex min-h-0 flex-col gap-2">
-      <label className="sr-only" htmlFor="sites-filter">Filtra siti</label>
+      <label className="sr-only" htmlFor="sites-filter">Filter sites</label>
       <input
         id="sites-filter"
         type="search"
         value={filter}
         onChange={e => onFilter(e.target.value)}
-        placeholder="Filtra per dominio, destinazione o tipo"
+        placeholder="Filter by domain, destination or type"
         className={`min-h-11 w-full rounded-md border border-slate-200 bg-white px-3 text-base md:min-h-8 md:text-xs ${focusRing}`}
       />
 
       {visible.length === 0 ? (
         <p className="rounded-md border border-dashed border-slate-300 p-4 text-xs text-slate-500">
-          {sites.length === 0 ? 'Nessun sito. Aggiungine uno con i pulsanti in alto.' : 'Nessun sito corrisponde al filtro.'}
+          {sites.length === 0 ? 'No sites. Add one with the buttons above.' : 'No site matches the filter.'}
         </p>
       ) : (
         <table className="w-full table-fixed border-collapse text-xs">
-          <caption className="sr-only">Siti configurati</caption>
+          <caption className="sr-only">Configured sites</caption>
           <thead>
             <tr className="border-b border-slate-200 text-left text-slate-500">
-              <th scope="col" className="w-[36%] px-2 py-2 font-medium">Dominio</th>
-              <th scope="col" className="w-[24%] px-2 py-2 font-medium">Stato</th>
-              <th scope="col" className="w-[28%] px-2 py-2 font-medium">Destinazione</th>
-              <th scope="col" className="w-[12%] px-2 py-2 font-medium">Tipo</th>
+              <th scope="col" className="w-[36%] px-2 py-2 font-medium">Domain</th>
+              <th scope="col" className="w-[24%] px-2 py-2 font-medium">Status</th>
+              <th scope="col" className="w-[28%] px-2 py-2 font-medium">Destination</th>
+              <th scope="col" className="w-[12%] px-2 py-2 font-medium">Type</th>
             </tr>
           </thead>
           <tbody>
@@ -64,8 +64,8 @@ export function SitesTable({ sites, selectedId, onSelect, filter, onFilter }: Pr
                       onClick={() => onSelect(s.id)}
                       className={`block w-full truncate rounded text-left font-medium ${active ? 'text-indigo-800' : 'text-slate-900'} ${focusRing}`}
                     >
-                      {s.domain.trim() || <span className="text-slate-500">Dominio da impostare</span>}
-                      {broken && <span className="ml-2 font-normal text-red-700">· errore</span>}
+                      {s.domain.trim() || <span className="text-slate-500">Domain not set</span>}
+                      {broken && <span className="ml-2 font-normal text-red-700">· error</span>}
                     </button>
                   </th>
                   <td className="px-2 py-1">

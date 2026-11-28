@@ -5,9 +5,9 @@ import { Button } from '../ui/button'
 
 export type ResourceAction = 'start' | 'stop' | 'restart'
 
-export const statusLabel: Record<Status, string> = { running: 'In esecuzione', building: 'In build', stopped: 'Fermo' }
+export const statusLabel: Record<Status, string> = { running: 'Running', building: 'Building', stopped: 'Stopped' }
 const dot: Record<Status, string> = { running: 'bg-green-600', building: 'bg-amber-600', stopped: 'bg-slate-400' }
-export const sourceLabel: Record<SourceType, string> = { git: 'Git', image: 'Immagine', template: 'Template', static: 'Statico' }
+export const sourceLabel: Record<SourceType, string> = { git: 'Git', image: 'Image', template: 'Template', static: 'Static' }
 
 type Props = {
   resource: Resource
@@ -17,7 +17,7 @@ type Props = {
   onAction: (a: ResourceAction) => void
 }
 
-// riga compatta (48px): nome-link, dominio, stato, azione principale. Il chevron apre i campi chiave.
+// compact row (48px): name link, domain, status, main action. The chevron opens key fields.
 export function ResourceRow({ resource: r, deploys, onOpen, onDeploy, onAction }: Props) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
@@ -42,19 +42,19 @@ export function ResourceRow({ resource: r, deploys, onOpen, onDeploy, onAction }
           <span className="sr-only sm:not-sr-only">{statusLabel[r.status]}</span>
         </span>
         {canDeploy ? (
-          <Button variant="primary" size="md" className="shrink-0 px-3 sm:px-2.5" onClick={onDeploy} aria-label={`Deploy di ${r.name}`}>
+          <Button variant="primary" size="md" className="shrink-0 px-3 sm:px-2.5" onClick={onDeploy} aria-label={`Deploy ${r.name}`}>
             Deploy
           </Button>
         ) : (
-          <Button variant="outline" size="md" className="shrink-0 px-3 sm:px-2.5" onClick={onOpen} aria-label={`Gestisci ${r.name}`}>
-            Gestisci
+          <Button variant="outline" size="md" className="shrink-0 px-3 sm:px-2.5" onClick={onOpen} aria-label={`Manage ${r.name}`}>
+            Manage
           </Button>
         )}
         <button
           type="button"
           aria-expanded={open}
           aria-controls={detailsId}
-          aria-label={`${open ? 'Chiudi' : 'Dettagli di'} ${r.name}`}
+          aria-label={`${open ? 'Close' : 'Details of'} ${r.name}`}
           onClick={() => setOpen(v => !v)}
           className="flex size-11 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:size-8"
         >
@@ -64,15 +64,15 @@ export function ResourceRow({ resource: r, deploys, onOpen, onDeploy, onAction }
 
       {open && (
         <div id={detailsId} className="grid gap-x-6 gap-y-1 border-t border-slate-200 px-3 py-2 text-sm sm:grid-cols-3">
-          <p className="sm:hidden"><span className="text-slate-500">Dominio: </span>{r.domain}</p>
-          <p><span className="text-slate-500">Sorgente: </span>{sourceLabel[source]} · {r.source}</p>
-          <p><span className="text-slate-500">Risorse: </span>{r.ram} · CPU {r.cpu}</p>
-          <p><span className="text-slate-500">Ultimo deploy: </span>{live && r.kind === 'app' && source !== 'template' ? `${live.commit} · ${live.ago}` : 'non applicabile'}</p>
+          <p className="sm:hidden"><span className="text-slate-500">Domain: </span>{r.domain}</p>
+          <p><span className="text-slate-500">Source: </span>{sourceLabel[source]} · {r.source}</p>
+          <p><span className="text-slate-500">Resources: </span>{r.ram} · CPU {r.cpu}</p>
+          <p><span className="text-slate-500">Last deploy: </span>{live && r.kind === 'app' && source !== 'template' ? `${live.commit} · ${live.ago}` : 'not applicable'}</p>
           <div className="flex items-center gap-1 sm:col-span-3">
             {stopped
-              ? <Button variant="outline" aria-label={`Avvia ${r.name}`} title="Avvia" onClick={() => onAction('start')}><Play size={14} /></Button>
-              : <Button variant="outline" aria-label={`Ferma ${r.name}`} title="Ferma" onClick={() => onAction('stop')}><Square size={14} /></Button>}
-            <Button variant="outline" aria-label={`Riavvia ${r.name}`} title="Riavvia" onClick={() => onAction('restart')}><RotateCw size={14} /></Button>
+              ? <Button variant="outline" aria-label={`Start ${r.name}`} title="Start" onClick={() => onAction('start')}><Play size={14} /></Button>
+              : <Button variant="outline" aria-label={`Stop ${r.name}`} title="Stop" onClick={() => onAction('stop')}><Square size={14} /></Button>}
+            <Button variant="outline" aria-label={`Restart ${r.name}`} title="Restart" onClick={() => onAction('restart')}><RotateCw size={14} /></Button>
           </div>
         </div>
       )}

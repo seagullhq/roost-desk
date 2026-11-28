@@ -10,7 +10,7 @@ type Props = {
   onCancel: () => void
 }
 
-// conferma per azioni che cambiano il server (deploy, rollback)
+// confirmation for actions that change the server (deploy, rollback)
 export function ConfirmDialog({ open, title, description, confirmLabel, onConfirm, onCancel }: Props) {
   return (
     <Dialog
@@ -23,7 +23,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, onConfir
       <h2 id="confirm-title" className="text-base font-semibold text-slate-900">{title}</h2>
       <p id="confirm-desc" className="mt-2 text-sm text-slate-600">{description}</p>
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="outline" size="md" onClick={onCancel}>Annulla</Button>
+        <Button variant="outline" size="md" onClick={onCancel}>Cancel</Button>
         <Button variant="primary" size="md" onClick={onConfirm} autoFocus>{confirmLabel}</Button>
       </div>
     </Dialog>

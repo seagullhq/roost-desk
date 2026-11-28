@@ -3,17 +3,17 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Sidebar } from './sidebar'
 
-// vitest senza globals: RTL non ripulisce da solo tra i test
+// vitest without globals: RTL doesn't clean up between tests on its own
 afterEach(cleanup)
 
 describe('Sidebar', () => {
-  it('marca solo la voce attiva con aria-current="page"', () => {
+  it('marks only the active item with aria-current="page"', () => {
     render(<Sidebar collapsed={false} section="databases" onSelect={() => {}} />)
     expect(screen.getByRole('button', { name: 'Database' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Dashboard' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('in modalità ridotta ogni voce ha un nome accessibile e un tooltip collegato', () => {
+  it('when collapsed every item has an accessible name and a linked tooltip', () => {
     render(<Sidebar collapsed={true} section="projects" onSelect={() => {}} />)
     const btn = screen.getByRole('button', { name: 'Database' })
     const tipId = btn.getAttribute('aria-describedby')
@@ -23,7 +23,7 @@ describe('Sidebar', () => {
     expect(tip?.textContent).toBe('Database')
   })
 
-  it('Tab raggiunge la prima voce e Enter la seleziona', async () => {
+  it('Tab reaches the first item and Enter selects it', async () => {
     const onSelect = vi.fn()
     const user = userEvent.setup()
     render(<Sidebar collapsed={false} section="databases" onSelect={onSelect} />)

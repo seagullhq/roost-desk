@@ -5,7 +5,7 @@ import { initialResources } from './roost-desk-data'
 const base = (over: Partial<Site>): Site => ({ ...defaultSite('service', 'a'), domain: 'a.it', upstream: 'api:8080', ...over })
 
 describe('sites', () => {
-  it('genera un blocco per ogni tipo con le direttive attese', () => {
+  it('generates a block per type with the expected directives', () => {
     const text = toCaddyfile([
       base({ domain: 'api.it', upstream: 'api:8080', healthUri: '/health', id: '1' }),
       defaultSite('static', '2', 'docs.it'),
@@ -21,31 +21,31 @@ describe('sites', () => {
     expect(text).toContain('encode zstd gzip')
   })
 
-  it('un sito appena aggiunto compare nel testo, anche senza destinazione', () => {
-    const text = toCaddyfile([defaultSite('service', 'n', 'nuovo-1.localhost')])
-    expect(text).toContain('nuovo-1.localhost {')
+  it('a newly added site appears in the text, even without a destination', () => {
+    const text = toCaddyfile([defaultSite('service', 'n', 'new-1.localhost')])
+    expect(text).toContain('new-1.localhost {')
     expect(text).not.toContain('reverse_proxy ')
     expect(parseCaddyfile(text).errors).toEqual([])
   })
 
-  it('include nel testo anche i siti con errori, così restano correggibili', () => {
+  it('includes sites with errors in the text so they stay fixable', () => {
     const sites = [base({ domain: 'a..it' }), base({ domain: 'ok.it', id: 'b' })]
     const text = toCaddyfile(sites)
     expect(text).toContain('a..it {')
     expect(text).toContain('ok.it {')
-    expect(validate(sites[0], sites).domain).toMatch(/non valido/)
+    expect(validate(sites[0], sites).domain).toMatch(/Invalid domain/)
   })
 
-  it('valida dominio, duplicati, porte e cartelle', () => {
-    expect(validate(base({ domain: 'a..it' }), []).domain).toMatch(/non valido/)
-    expect(validate(base({ domain: 'x.it', id: 'z' }), [base({ domain: 'X.it', id: 'y' })]).domain).toMatch(/già assegnato/)
-    expect(validate(base({ upstream: 'api:70000' }), []).upstream).toMatch(/non valida/)
+  it('validates domain, duplicates, ports and folders', () => {
+    expect(validate(base({ domain: 'a..it' }), []).domain).toMatch(/Invalid domain/)
+    expect(validate(base({ domain: 'x.it', id: 'z' }), [base({ domain: 'X.it', id: 'y' })]).domain).toMatch(/already assigned/)
+    expect(validate(base({ upstream: 'api:70000' }), []).upstream).toMatch(/Invalid destination/)
     expect(validate(defaultSite('static', 's', 's.it'), []).root).toBeUndefined()
-    expect(validate({ ...defaultSite('static', 's', 's.it'), root: 'relativo' }, []).root).toMatch(/assoluto/)
+    expect(validate({ ...defaultSite('static', 's', 's.it'), root: 'relative' }, []).root).toMatch(/absolute/)
     expect(validate({ ...defaultSite('php', 'p', 'p.it'), phpUpstream: 'unix//run/php.sock' }, []).phpUpstream).toBeUndefined()
   })
 
-  it('il round-trip testo → siti → testo è stabile', () => {
+  it('the text → sites → text round-trip is stable', () => {
     const sites = [
       base({ domain: 'api.it', upstream: 'api:8080', healthUri: '/health', id: '1' }),
       defaultSite('static', '2', 'docs.it'),
@@ -58,7 +58,7 @@ describe('sites', () => {
     expect(toCaddyfile(parsed.sites)).toBe(text)
   })
 
-  it('conserva le direttive sconosciute come righe grezze', () => {
+  it('keeps unknown directives as raw lines', () => {
     const text = 'site.it {\n\treverse_proxy api:8080\n\tlog\n\theader /x {\n\t\tX-Foo bar\n\t}\n}\n'
     const { sites, errors } = parseCaddyfile(text)
     expect(errors).toEqual([])
@@ -67,14 +67,14 @@ describe('sites', () => {
     expect(toCaddyfile(sites)).toContain('\tlog\n\theader /x {\n\t\tX-Foo bar\n\t}')
   })
 
-  it('segnala blocchi non chiusi e righe fuori da un sito', () => {
-    expect(parseCaddyfile('a.it {\n\treverse_proxy x:1\n').errors).toEqual(['Riga 1: blocco "a.it" non chiuso'])
-    expect(parseCaddyfile('reverse_proxy x:1\n').errors).toEqual(['Riga 1: atteso "dominio {"'])
+  it('reports unclosed blocks and lines outside a site', () => {
+    expect(parseCaddyfile('a.it {\n\treverse_proxy x:1\n').errors).toEqual(['Line 1: block "a.it" not closed'])
+    expect(parseCaddyfile('reverse_proxy x:1\n').errors).toEqual(['Line 1: expected "domain {"'])
   })
 
-  it('crea un sito per ogni risorsa pubblica', () => {
+  it('creates a site for each public resource', () => {
     const sites = initialSites(initialResources)
-    expect(sites.length).toBe(initialResources.filter(r => r.domain !== 'interno').length)
+    expect(sites.length).toBe(initialResources.filter(r => r.domain !== 'internal').length)
     expect(sites.every(s => s.type === 'service')).toBe(true)
   })
 })

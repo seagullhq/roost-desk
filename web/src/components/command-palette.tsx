@@ -13,7 +13,7 @@ export type PaletteItem = {
   shortcut?: string
   icon: LucideIcon
   danger?: boolean
-  // se true il palette resta aperto dopo la selezione (cambio livello, annulla)
+  // if true the palette stays open after selection (level change, cancel)
   keepOpen?: boolean
   onSelect: () => void
 }
@@ -26,7 +26,7 @@ type Props = {
   title: string
   placeholder: string
   groups: PaletteGroup[]
-  // cambia a ogni livello: resetta il campo di ricerca
+  // changes at every level: resets the search field
   resetKey: string
   canGoBack: boolean
   onBack: () => void
@@ -38,12 +38,12 @@ const groupStyle =
 const itemStyle =
   'group relative flex h-11 md:h-10 cursor-pointer items-center gap-2 rounded-md px-2 text-slate-700 before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full data-[selected=true]:bg-indigo-50 data-[selected=true]:text-indigo-700 data-[selected=true]:before:bg-indigo-600'
 
-// annuncia il numero di risultati dopo una breve pausa, non a ogni tasto
+// announces the result count after a short pause, not on every keystroke
 function Announcer() {
   const count = useCommandState(state => state.filtered.count)
   const [msg, setMsg] = useState('')
   useEffect(() => {
-    const t = window.setTimeout(() => setMsg(count === 0 ? 'Nessun risultato' : `${count} risultati`), 300)
+    const t = window.setTimeout(() => setMsg(count === 0 ? 'No results' : `${count} results`), 300)
     return () => clearTimeout(t)
   }, [count])
   return <p role="status" aria-live="polite" className="sr-only">{msg}</p>
@@ -61,7 +61,7 @@ export function CommandPalette({ open, onClose, title, placeholder, groups, rese
       <Command key={resetKey} loop={false} className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center gap-2 px-3 pt-3 pb-2">
           {canGoBack && (
-            <Button size="sm" aria-label="Indietro" onClick={onBack} className="w-8 px-0">
+            <Button size="sm" aria-label="Back" onClick={onBack} className="w-8 px-0">
               <ArrowLeft size={16} aria-hidden="true" />
             </Button>
           )}
@@ -71,7 +71,7 @@ export function CommandPalette({ open, onClose, title, placeholder, groups, rese
             placeholder={placeholder}
             aria-label={placeholder}
             onKeyDown={e => {
-              // Backspace su campo vuoto torna indietro (IME escluso)
+              // Backspace on an empty field goes back (IME excluded)
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Backspace' && canGoBack && e.currentTarget.value === '') {
                 e.preventDefault()
@@ -83,7 +83,7 @@ export function CommandPalette({ open, onClose, title, placeholder, groups, rese
         </div>
 
         <Command.List className="scroll-thin max-h-[360px] overflow-y-auto border-t border-slate-200 p-2">
-          <Command.Empty className="px-2 py-6 text-center text-sm text-slate-500">Nessun risultato</Command.Empty>
+          <Command.Empty className="px-2 py-6 text-center text-sm text-slate-500">No results</Command.Empty>
           {groups.filter(g => g.items.length > 0).map(g => (
             <Command.Group key={g.heading} heading={g.heading} className={groupStyle}>
               {g.items.map(item => (
@@ -111,10 +111,10 @@ export function CommandPalette({ open, onClose, title, placeholder, groups, rese
         <Announcer />
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 px-3 py-2 text-xs text-slate-500">
-          <span><Kbd>↑↓</Kbd> naviga</span>
-          <span><Kbd>↵</Kbd> seleziona</span>
-          <span><Kbd>Esc</Kbd> chiudi</span>
-          {canGoBack && <span><Kbd>⌫</Kbd> indietro</span>}
+          <span><Kbd>↑↓</Kbd> navigate</span>
+          <span><Kbd>↵</Kbd> select</span>
+          <span><Kbd>Esc</Kbd> close</span>
+          {canGoBack && <span><Kbd>⌫</Kbd> back</span>}
         </div>
       </Command>
     </Dialog>

@@ -1,8 +1,8 @@
 import { Fragment, useRef, type UIEvent } from 'react'
 import { focusRing } from '../ui/focus'
 
-// Editor del Caddyfile: un textarea trasparente sopra un <pre> colorato con le stesse metriche.
-// Il textarea è l'unico elemento letto dagli screen reader; il <pre> è decorativo (aria-hidden).
+// Caddyfile editor: a transparent textarea over a colored <pre> with the same metrics.
+// The textarea is the only element screen readers read; the <pre> is decorative (aria-hidden).
 const TOKEN = /(#.*$)|("[^"]*")|(@[\w-]+)|(\{[^{}\s]*\})|([{}*])/g
 
 function tokens(text: string): React.ReactNode[] {
@@ -26,13 +26,13 @@ function tokens(text: string): React.ReactNode[] {
 }
 
 function Line({ text }: { text: string }) {
-  // riga di dominio: testo senza rientro che termina con "{"
+  // domain line: unindented text ending with "{"
   if (/^\S.*\{$/.test(text)) {
     return <span className="font-semibold text-slate-900">{tokens(text)}</span>
   }
   const indent = text.match(/^\s*/)?.[0] ?? ''
   const body = text.slice(indent.length)
-  // prima parola di una riga: la direttiva
+  // first word of a line: the directive
   const first = body.match(/^[^\s{}#"@]+/)?.[0] ?? ''
   return (
     <>
@@ -54,7 +54,7 @@ export function CaddyEditor({ value, onChange, invalid, describedBy }: Props) {
   const preRef = useRef<HTMLPreElement>(null)
   const lines = value.split('\n')
 
-  // lo scorrimento del textarea segue il <pre> colorato, altrimenti i colori non coincidono
+  // the colored <pre> follows the textarea scroll, otherwise colors don't line up
   const sync = (e: UIEvent<HTMLTextAreaElement>) => {
     if (!preRef.current) return
     preRef.current.scrollTop = e.currentTarget.scrollTop
