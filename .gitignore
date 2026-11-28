@@ -19,3 +19,6 @@ web/dist/
 .idea/
 .vscode/
 .DS_Store
+
+# test binary built for the VM
+vm.test

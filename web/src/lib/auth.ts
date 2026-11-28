@@ -33,7 +33,9 @@ export const getSession = async (): Promise<SessionState> => (await send('GET', 
 export const setup = (token: string, name: string, password: string) => send('POST', '/api/setup', { token, name, password })
 export const login = (name: string, password: string) => send('POST', '/api/login', { name, password })
 export const logout = () => send('POST', '/api/logout').finally(sessionExpired)
-export const changePassword = (current: string, password: string) => send('POST', '/api/password', { current, password })
+export const logoutAll = () => send('POST', '/api/logout-all', {}).finally(sessionExpired)
+export const changePassword = (current: string, password: string, signOutOthers: boolean) => send('POST', '/api/password', { current, password, signOutOthers })
 export const getUsers = async (): Promise<User[]> => (await send('GET', '/api/users')).json()
-export const createUser = (name: string, password: string, role: User['role']) => send('POST', '/api/users', { name, password, role })
-export const deleteUser = (name: string) => send('DELETE', `/api/users/${encodeURIComponent(name)}`)
+// adminPassword: the server asks for it again, an open session is not enough
+export const createUser = (name: string, password: string, role: User['role'], adminPassword: string) => send('POST', '/api/users', { name, password, role, adminPassword })
+export const deleteUser = (name: string, adminPassword: string) => send('DELETE', `/api/users/${encodeURIComponent(name)}`, { password: adminPassword })

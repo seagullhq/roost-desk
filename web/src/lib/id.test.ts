@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { parseCaddyfile } from './sites'
+import { parseCaddyfile } from '@/features/domains/sites'
 
 afterEach(() => vi.unstubAllGlobals())
 

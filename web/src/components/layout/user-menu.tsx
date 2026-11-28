@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'wouter'
-import { LogOut, Settings } from 'lucide-react'
-import { logout, type User } from '../../lib/auth'
-import { Button } from '../ui/button'
-import { focusRing } from '../ui/focus'
+import { LogOut, UserRound } from 'lucide-react'
+import { logout, type User } from '@/lib/auth'
+import { Button } from '@/components/ui/button'
+import { focusRing } from '@/components/ui/focus'
 
 const itemClass = `flex min-h-11 w-full items-center gap-2 rounded px-2 text-left text-xs text-slate-700 hover:bg-slate-100 md:min-h-8 ${focusRing}`
 
@@ -46,8 +46,8 @@ export function UserMenu({ user }: { user: User }) {
             <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
             <p className="text-xs text-slate-500">{user.role === 'admin' ? 'Administrator' : 'User'}</p>
           </div>
-          <Link href="/settings" onClick={() => setOpen(false)} className={`mt-1 ${itemClass}`}>
-            <Settings size={14} aria-hidden="true" /> Account settings
+          <Link href="/profile" onClick={() => setOpen(false)} className={`mt-1 ${itemClass}`}>
+            <UserRound size={14} aria-hidden="true" /> My profile
           </Link>
           <button type="button" onClick={() => { logout() }} className={itemClass}>
             <LogOut size={14} aria-hidden="true" /> Log out

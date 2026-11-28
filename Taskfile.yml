@@ -28,6 +28,9 @@ tasks:
       - public/**/*
       - index.html
       - vite.config.ts
+      - tsconfig*.json
+      - package.json
+      - pnpm-lock.yaml
       - scripts/compress.mjs
     generates:
       - dist/**/*
@@ -46,14 +49,26 @@ tasks:
     cmds:
       - pnpm test
 
+  test:
+    desc: Run all checks (Go and web)
+    deps: [web:install]
+    cmds:
+      - go vet ./...
+      - go test ./...
+      - cd web && pnpm test && pnpm lint
+
   build:
     desc: Build the Go binary (with web)
     deps: [web:build]
     cmds:
-      - go build -o roost-desk .
+      - go build -tags embed -o roost-desk ./cmd/roost-desk
     sources:
-      - "*.go"
+      - cmd/**/*.go
+      - internal/**/*.go
+      - web/*.go
+      - web/dist/**/*
       - go.mod
+      - go.sum
     generates:
       - roost-desk
 
@@ -61,7 +76,7 @@ tasks:
     desc: Run the Go server (with web)
     deps: [web:build]
     cmds:
-      - go run .
+      - go run ./cmd/roost-desk
 
   vm:deploy:
     desc: Build and deploy to a test VM over SSH (asks for user@ip; VM_PORT=22), see docs/vm.md
@@ -71,10 +86,23 @@ tasks:
     requires:
       vars: [VM]
     cmds:
-      - GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o roost-desk .
+      - GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags embed -o roost-desk ./cmd/roost-desk
       # a single ssh connection, so a password is asked only once
       - |
-        "$(command -v tar)" -czf - roost-desk roost-desk.service web/dist | ssh {{.SSH_OPTS}} {{.VM}} 'rm -rf /tmp/rd && mkdir -p /tmp/rd && tar -xzf - -C /tmp/rd && { sudo systemctl stop roost-desk 2>/dev/null; sudo rm -rf /opt/roost-desk && sudo cp -r /tmp/rd /opt/roost-desk && sudo chmod -R a+rX /opt/roost-desk && sudo chmod 755 /opt/roost-desk/roost-desk && sudo cp /opt/roost-desk/roost-desk.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable roost-desk && sudo systemctl restart roost-desk; }'
+        "$(command -v tar)" -czf - roost-desk roost-desk.service | ssh {{.SSH_OPTS}} {{.VM}} 'rm -rf /tmp/rd && mkdir -p /tmp/rd && tar -xzf - -C /tmp/rd && { sudo systemctl stop roost-desk 2>/dev/null; sudo rm -rf /opt/roost-desk && sudo cp -r /tmp/rd /opt/roost-desk && sudo chmod -R a+rX /opt/roost-desk && sudo chmod 755 /opt/roost-desk/roost-desk && sudo cp /opt/roost-desk/roost-desk.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable roost-desk && sudo systemctl restart roost-desk; }'
+  vm:logs:
+    desc: Show the last service logs of the test VM and the panel URL (-- -f to follow)
+    vars:
+      SSH_OPTS: '-o Port={{.VM_PORT | default "22"}}'
+    requires:
+      vars: [VM]
+    cmds:
+      - ssh {{.SSH_OPTS}} {{.VM}} 'sudo journalctl -u roost-desk --no-pager -n 50 {{.CLI_ARGS}}'
+      - silent: true
+        cmd: |
+          vm='{{.VM}}'
+          echo "Panel: http://${vm#*@}:8080"
+
   clean:
     desc: Remove dist and binary
     cmds:

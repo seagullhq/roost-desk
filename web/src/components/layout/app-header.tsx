@@ -1,17 +1,15 @@
+import { useApi } from '@/lib/use-api'
 import { Bell, Menu, PanelLeftClose, PanelLeftOpen, Search, Server } from 'lucide-react'
-import { useSession } from '../../lib/auth'
+import { useSession } from '@/lib/auth'
 import { UserMenu } from './user-menu'
-import type { Environment } from '../../lib/roost-desk-data'
-import { NAV_ID } from '../sidebar'
-import { Badge } from '../ui/badge'
-import { Button } from '../ui/button'
-import { Kbd } from '../ui/kbd'
+import { NAV_ID } from './sidebar'
+import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
 
 type Props = {
   isMobile: boolean
   collapsed: boolean
   drawerOpen: boolean
-  environment: Environment
   unread: number
   notice: string
   onToggleSidebar: () => void
@@ -20,10 +18,12 @@ type Props = {
 }
 
 export function AppHeader({
-  isMobile, collapsed, drawerOpen, environment, unread, notice,
+  isMobile, collapsed, drawerOpen, unread, notice,
   onToggleSidebar, onOpenPalette, onOpenNotifications,
 }: Props) {
   const session = useSession()
+  // the real name of the machine; empty while unknown
+  const hostname = useApi<{ hostname: string }>('/api/server').data?.hostname ?? ''
   const toggleLabel = isMobile ? 'Navigation menu' : collapsed ? 'Expand menu' : 'Collapse menu'
   const toggleExpanded = isMobile ? drawerOpen : !collapsed
 
@@ -34,16 +34,15 @@ export function AppHeader({
       </Button>
 
       {/* single server: the panel runs on the same host, so it's a label, not a switcher */}
-      <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-slate-200 md:block" />
-      <span className="flex min-w-0 items-center gap-1.5 text-sm text-slate-600" title="srv-production-01">
-        <Server size={14} className="shrink-0" aria-hidden="true" />
-        <span className="truncate">srv-production-01</span>
-      </span>
-      <span className="hidden sm:inline-flex">
-        <Badge tone={environment === 'Production' ? 'warning' : 'neutral'}>
-          <span className="sr-only">Environment: </span>{environment}
-        </Badge>
-      </span>
+      {hostname && (
+        <>
+          <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-slate-200 md:block" />
+          <span className="flex min-w-0 items-center gap-1.5 text-sm text-slate-600" title={hostname}>
+            <Server size={14} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{hostname}</span>
+          </span>
+        </>
+      )}
 
       <div className="ml-auto flex items-center gap-2">
         {/* mobile: icon like menu and bell. From md: field with label and shortcut, 224×32px */}

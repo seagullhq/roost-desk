@@ -1,0 +1,66 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestEngineInstallLeavesCaddyToTheUser(t *testing.T) {
+	// nothing is installed: every check fails, every installation step succeeds
+	var mu sync.Mutex
+	var calls []string
+	done := make(chan struct{})
+	run := func(_ context.Context, _ io.Writer, name string, args ...string) error {
+		call := name + " " + strings.Join(args, " ")
+		if call == "caddy version" || strings.HasSuffix(call, " info") {
+			return errors.New("not found")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, call)
+		if call == "systemctl enable --now docker.service" {
+			close(done)
+		}
+		return nil
+	}
+	e := &Engine{Run: run, Supported: true, OSRelease: "ID=ubuntu\n"}
+	r := httptest.NewRequest("POST", "/api/engine/install", strings.NewReader(`{"engine":"docker"}`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	e.install(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatal(w.Code, w.Body)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("engine not installed")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if slices.ContainsFunc(calls, func(c string) bool { return strings.Contains(c, "caddy") || strings.Contains(c, "git") }) {
+		t.Fatal(calls)
+	}
+}
+
+func TestInstallSteps(t *testing.T) {
+	for _, name := range []string{"caddy", "git"} {
+		if _, err := installSteps("debian", name); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := installSteps("fedora", "docker"); err == nil {
+		t.Error("fedora accepted")
+	}
+	if _, err := installSteps(osID("NAME=x\nID=ubuntu\n"), "podman"); err != nil {
+		t.Error(err)
+	}
+}

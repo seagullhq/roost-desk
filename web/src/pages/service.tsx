@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
 import { ArrowLeft } from 'lucide-react'
-import { useApp } from '../lib/app-context'
-import { useSession } from '../lib/auth'
-import { useApi } from '../lib/monitoring'
-import type { Resource } from '../lib/roost-desk-data'
-import type { ServiceDetail } from '../lib/services'
-import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
-import { ConfirmDialog } from '../components/ui/confirm-dialog'
-import { sourceLabel, statusLabel, statusTone } from '../components/resources/resource-row'
+import { useApp } from '@/lib/app-context'
+import { useSession } from '@/lib/auth'
+import { useApi } from '@/lib/use-api'
+import type { Resource } from '@/types/resource'
+import type { ServiceDetail } from '@/features/services/api'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { sourceLabel, statusLabel, statusTone } from '@/features/services/resource-row'
 
 const card = 'rounded-lg border border-slate-200 bg-white p-4 text-sm'
 
@@ -93,7 +93,7 @@ function Info({ id }: { id: string }) {
       <dl className={`${card} grid gap-x-8 gap-y-3 sm:grid-cols-2`}>
         <Value label="Name for other containers">{data.host}</Value>
         <Value label="Port in the container">{data.port || '—'}</Value>
-        <Value label="Project">{data.project}</Value>
+        <Value label="Category">{data.project || 'Uncategorized'}</Value>
         <Value label="Address">
           {data.domain ? <a href={`https://${data.domain}`} target="_blank" rel="noreferrer" className="text-indigo-700 underline">{data.domain}</a> : 'Internal only'}
         </Value>

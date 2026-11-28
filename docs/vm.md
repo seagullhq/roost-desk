@@ -1,10 +1,10 @@
-# Development and testing with a VM
+# Test virtual machine
 
 roost-desk is meant to manage a server, so anything that touches the system (services, packages, users, firewall) must run inside a virtual machine, never on your development machine.
 
 Use whatever tool you already have: VirtualBox, VMware, Hyper-V, libvirt (GNOME Boxes, virt-manager), Incus, Multipass or Vagrant. The project only requires a VM that you can reach over SSH.
 
-On your machine, `vm:deploy` needs [Task](https://taskfile.dev/) 3.47.0 or later (for the interactive prompt, enabled by `.taskrc.yml`) and the OpenSSH client (`ssh`, `scp`).
+On your machine you need the [development requirements](development.md#requirements), `tar` and the OpenSSH client (`ssh`). The interactive prompt of `vm:deploy`, enabled by `.taskrc.yml`, needs Task 3.47.0 or later. The VM needs `tar` too (present on the distributions below).
 
 ## VM requirements
 
@@ -18,7 +18,7 @@ If the VM is ARM (for example on Apple Silicon), change `GOARCH=amd64` to `GOARC
 
 ## Linux distributions
 
-These are the distributions commonly recommended for a VPS. None of them has been tested with roost-desk yet.
+These are the distributions commonly recommended for a VPS. None of them has been tested with roost-desk yet. The panel installs software (Docker, Podman, Caddy, Git) **only on Ubuntu and Debian**; elsewhere it must be installed by hand.
 
 | Distribution | Role in the project | Notes |
 |---|---|---|
@@ -34,6 +34,8 @@ On firewalld systems, open the port inside the VM:
 sudo firewall-cmd --permanent --add-port=8080/tcp
 sudo firewall-cmd --reload
 ```
+
+Port 8080 is opened here because this is a disposable VM. On any other machine keep it closed: see [security](security.md).
 
 ## Setup
 
@@ -52,7 +54,7 @@ You need your user in the VM and the VM address, for example `dev@192.168.1.50`.
 
 ### 3. Install your SSH key
 
-A key avoids typing the password at every `ssh` and `scp` step. Run `ssh-keygen` if you do not have one yet, then, with your own values:
+A key avoids typing the password at every deploy and log command. Run `ssh-keygen` if you do not have one yet, then, with your own values:
 
 ```sh
 ssh-copy-id -p 22 dev@192.168.1.50
@@ -91,10 +93,10 @@ The task builds the web app and a Linux binary, copies them to the VM, installs 
 | Step | Where it runs | What happens |
 |---|---|---|
 | 1 | Your machine | Installs the web dependencies and builds `web/dist`, with the precompressed files (skipped if nothing changed) |
-| 2 | Your machine | Builds the `roost-desk` binary for Linux amd64, statically linked (`CGO_ENABLED=0`) |
-| 3 | VM, over `ssh` | Empties the temporary folder `/tmp/rd` |
-| 4 | Over `scp` | Copies the binary, `roost-desk.service` and `web/dist` to `/tmp/rd` |
-| 5 | VM, over `ssh` with `sudo` | Stops the service if it is running |
+| 2 | Your machine | Builds the `roost-desk` binary for Linux amd64, statically linked (`CGO_ENABLED=0`), with the web app inside |
+| 3 | Your machine to VM | Packs the binary and `roost-desk.service` with `tar` and streams them over one `ssh` connection |
+| 4 | VM | Unpacks them into the emptied temporary folder `/tmp/rd` |
+| 5 | VM, with `sudo` | Stops the service if it is running |
 | 6 | VM | Replaces `/opt/roost-desk` with the new files and sets their permissions |
 | 7 | VM | Copies the service file to `/etc/systemd/system/` and reloads systemd |
 | 8 | VM | Enables the service at boot and restarts it |
@@ -109,7 +111,14 @@ To see the commands without running them:
 task --dry vm:deploy VM=dev@192.168.1.50
 ```
 
-Service logs:
+Service logs (last 50 lines, then the panel URL):
+
+```sh
+task vm:logs VM=dev@192.168.1.50
+task vm:logs VM=dev@192.168.1.50 -- -f    # follow, stop with Ctrl+C
+```
+
+The same without Task:
 
 ```sh
 ssh -p 22 dev@192.168.1.50 'sudo journalctl -u roost-desk -f'
@@ -142,107 +151,3 @@ The same with VirtualBox in NAT mode (ports 2222 and 8080 forwarded): run the co
 ```console
 $ task vm:deploy VM_PORT=2222
 ```
-
-## First setup and users
-
-On the first start there are no users, and the service writes a setup code to its log. Read it on the VM:
-
-```sh
-sudo journalctl -u roost-desk | grep 'setup code' | tail -1
-```
-
-Open the panel, enter the code and create the administrator. The code changes at every restart until the first user exists. Further users are managed in **Server Settings**.
-
-| Role | Can do |
-|---|---|
-| `admin` | Everything, including adding and deleting users |
-| `user` | Use the panel and change their own password |
-
-These are users of the panel, not Linux users. They are stored in `/var/lib/roost-desk/roost-desk.db` (SQLite), which deploys don't touch. If every password is lost, delete that file and restart the service to run the setup again: **all users are removed**.
-
-## File browser
-
-The Files page is read-only and available to every user. By default it shows `/var/www` and `/srv`. To change the folders, put this line in `/etc/roost-desk.env` and restart the service:
-
-```ini
-# colon separated
-ROOST_ROOTS=/var/www:/srv
-```
-
-The service runs as root, so the listed folders are readable in full by every panel user.
-
-The panel uses plain HTTP, so passwords and the session cookie are not encrypted in transit. Use it on a trusted network or through an SSH tunnel (`ssh -L 8080:localhost:8080 dev@192.168.1.50`).
-
-## Services and containers
-
-> **Warning:** the service runs as **root**. A panel administrator can run any container, including one that reads or changes the whole machine, so an administrator password is equivalent to root access. The panel uses plain HTTP: keep port 8080 closed to the internet and reach it through an SSH tunnel. Use disposable test machines only.
-
-If neither Docker nor Podman (with Compose) is available, the **Services** page offers to install one with `apt` (Ubuntu and Debian only), together with `git`. Likewise it offers to install **Caddy** on the server (from the distribution packages), which is **required** to create or deploy any service. Installing Docker or Podman from the panel installs Caddy too.
-
-Every service is a Compose project named `rd-<name>-<environment>`, with its files in `/var/lib/roost-desk/services/`.
-
-| Type | What runs |
-|---|---|
-| Git | The repository is cloned and built from the `Dockerfile` in its root; the app gets the `PORT` variable |
-| Docker image | One container from the image |
-| Raw Compose | Your file; with a domain, the chosen service joins the shared `roost-desk` network |
-| Template | Official images, with random passwords shown in the service page |
-| Static site | Caddy serving a folder of the server, read-only |
-
-A service with a domain publishes its web port on `127.0.0.1` only (ports 20000 to 29999). The server's Caddy forwards the domain to it on ports 80 and 443 and requests the certificates: the domain must resolve to the server and both ports must be reachable. Services without a domain publish nothing (a raw Compose file can). Other containers reach a service by the name `rd-<name>-<environment>`.
-
-roost-desk writes its routes to `/etc/caddy/roost-desk.caddy` and adds one `import` line to `/etc/caddy/Caddyfile`, keeping the rest of your configuration. A configuration that `caddy validate` rejects is rolled back.
-
-Services created by an earlier version, which ran Caddy in a container, need a **Redeploy** to get their route.
-
-A service can be edited from its page: project, domain, port and source. Name, environment, type and template are fixed, so its data and passwords are kept. Saving deploys it again.
-
-Deleting a service removes its containers **and its volumes**, so its data is lost.
-
-Private repositories need an SSH key of the `root` user already accepted by the host.
-
-**Server Settings** lists what is installed (Docker, Podman, Caddy, Git), with versions and service states.
-
-## Monitoring and logs
-
-CPU and RAM are sampled every 10 seconds and kept in memory for one hour: a restart clears the history.
-
-The log viewer reads the systemd journal with `journalctl` and is limited to administrators.
-
-## Workflow
-
-| What you change | Where you try it |
-|---|---|
-| UI | `task web:dev` on your machine |
-| Go logic | `go test ./...` on your machine |
-| System commands | `task vm:deploy` |
-| Installation from scratch | Restore the `clean` snapshot, then deploy |
-
-Restoring the snapshot is done in your VM tool; it is the only step that is not automated.
-
-## Integration tests
-
-There are none yet. Tests that change the system must skip unless they run inside the VM:
-
-```go
-func TestCaddyReload(t *testing.T) {
-	if os.Getenv("ROOST_VM_TEST") != "1" {
-		t.Skip("runs only inside the test VM")
-	}
-	// ...
-}
-```
-
-Compile on your machine, run in the VM:
-
-```sh
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o vm.test .
-scp -P 22 vm.test dev@192.168.1.50:/tmp/
-ssh -p 22 dev@192.168.1.50 'sudo ROOST_VM_TEST=1 /tmp/vm.test -test.v'
-```
-
-The `VAR=value command` form needs a POSIX shell; in PowerShell, set the variables with `$env:NAME="value"` first.
-
-## Privileges
-
-The service runs as `root` to manage the container engine. Everything that executes commands is limited to panel administrators. Moving the privileged work to a separate agent, apart from the web server, is still the safer design.

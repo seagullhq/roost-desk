@@ -1,7 +1,8 @@
-import { LogViewer } from '../components/monitoring/log-viewer'
-import { PercentChart } from '../components/monitoring/percent-chart'
-import { useSession } from '../lib/auth'
-import { formatUptime, useApi, type Monitoring as Data } from '../lib/monitoring'
+import { LogViewer } from '@/features/monitoring/log-viewer'
+import { PercentChart } from '@/features/monitoring/percent-chart'
+import { useSession } from '@/lib/auth'
+import { formatUptime, type Monitoring as Data } from '@/features/monitoring/monitoring'
+import { useApi } from '@/lib/use-api'
 
 export default function Monitoring() {
   const me = useSession()

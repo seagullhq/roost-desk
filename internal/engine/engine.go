@@ -1,0 +1,246 @@
+// Package engine manages the software of the server: container engine, Caddy and Git.
+package engine
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"roost-desk/internal/httpx"
+)
+
+// runner executes a command, writing its output to out. Tests replace it.
+type Runner func(ctx context.Context, out io.Writer, name string, args ...string) error
+
+func ExecRunner(ctx context.Context, out io.Writer, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	// never wait for input: git and apt must fail instead of prompting.
+	// Podman must not print its banner about the external compose provider.
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive", "GIT_TERMINAL_PROMPT=0",
+		"GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
+		"PODMAN_COMPOSE_WARNING_LOGS=false")
+	cmd.Stdout, cmd.Stderr = out, out
+	return cmd.Run()
+}
+
+// LogBuffer keeps the end of the output of a long command, safe to read while it runs.
+type LogBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+const LogLimit = 32 * 1024
+
+func (l *LogBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, p...)
+	if over := len(l.buf) - LogLimit; over > 0 {
+		l.buf = l.buf[over:]
+	}
+	return len(p), nil
+}
+
+func (l *LogBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(bytes.ToValidUTF8(l.buf, nil))
+}
+
+// LegacyProxyName is the Caddy container of earlier versions.
+const LegacyProxyName = "rd-proxy"
+
+var engines = []string{"docker", "podman"}
+
+// engine manages the container engine of the machine.
+type Engine struct {
+	Run       Runner
+	Supported bool   // false outside Linux: nothing is executed
+	OSRelease string // content of /etc/os-release
+
+	mu         sync.Mutex
+	installing bool
+	failed     string
+	log        *LogBuffer
+	found      string    // last engine detected
+	foundAt    time.Time // the pages poll: don't ask the engine every time
+}
+
+// detect returns the first engine that answers and has Compose.
+func (e *Engine) Detect(ctx context.Context) string {
+	if !e.Supported {
+		return ""
+	}
+	e.mu.Lock()
+	found, at := e.found, e.foundAt
+	e.mu.Unlock()
+	if found != "" && time.Since(at) < 30*time.Second {
+		return found
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for _, name := range engines {
+		if e.Run(ctx, io.Discard, name, "info") == nil && e.Run(ctx, io.Discard, name, "compose", "version") == nil {
+			e.mu.Lock()
+			e.found, e.foundAt = name, time.Now()
+			e.mu.Unlock()
+			return name
+		}
+	}
+	return ""
+}
+
+func osID(osRelease string) string {
+	for _, line := range strings.Split(osRelease, "\n") {
+		if v, ok := strings.CutPrefix(line, "ID="); ok {
+			return strings.Trim(v, `"' `)
+		}
+	}
+	return ""
+}
+
+// HasCaddy reports whether Caddy is installed on the server.
+func (e *Engine) HasCaddy(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return e.Supported && e.Run(ctx, io.Discard, "caddy", "version") == nil
+}
+
+// hasGit reports whether git is installed on the server.
+func (e *Engine) hasGit(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return e.Supported && e.Run(ctx, io.Discard, "git", "--version") == nil
+}
+
+// installSteps lists the commands that install git, Caddy, or an engine with Compose.
+func installSteps(distro, name string) ([][]string, error) {
+	if name == "git" && (distro == "ubuntu" || distro == "debian") {
+		return [][]string{
+			{"apt-get", "update"},
+			{"apt-get", "install", "-y", "git"},
+		}, nil
+	}
+	if name == "caddy" && (distro == "ubuntu" || distro == "debian") {
+		return [][]string{
+			{"apt-get", "update"},
+			{"apt-get", "install", "-y", "caddy"},
+			{"systemctl", "enable", "--now", "caddy"},
+		}, nil
+	}
+	var packages []string
+	switch {
+	case distro == "ubuntu" && name == "docker":
+		packages = []string{"docker.io", "docker-compose-v2", "docker-buildx"}
+	case distro == "debian" && name == "docker":
+		packages = []string{"docker.io", "docker-cli", "docker-compose", "docker-buildx"}
+	case (distro == "ubuntu" || distro == "debian") && name == "podman":
+		packages = []string{"podman", "podman-compose", "aardvark-dns"}
+	default:
+		return nil, fmt.Errorf("automatic installation of %q is not available on %q: only Ubuntu and Debian", name, distro)
+	}
+	service := "docker.service"
+	if name == "podman" {
+		service = "podman-restart.service" // restarts the containers at boot
+	}
+	return [][]string{
+		{"apt-get", "update"},
+		append([]string{"apt-get", "install", "-y"}, packages...),
+		{"systemctl", "enable", "--now", service},
+	}, nil
+}
+
+func (e *Engine) state(w http.ResponseWriter, r *http.Request) {
+	found := e.Detect(r.Context())
+	caddy := e.HasCaddy(r.Context())
+	git := e.hasGit(r.Context())
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := struct {
+		Supported  bool   `json:"supported"`
+		Engine     string `json:"engine"` // empty: none ready
+		Caddy      bool   `json:"caddy"`
+		Git        bool   `json:"git"`
+		Installing bool   `json:"installing"`
+		Error      string `json:"error"`
+		Log        string `json:"log"`
+	}{Supported: e.Supported, Engine: found, Caddy: caddy, Git: git, Installing: e.installing, Error: e.failed}
+	if e.log != nil {
+		out.Log = e.log.String()
+	}
+	httpx.WriteJSON(w, out)
+}
+
+func (e *Engine) install(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Engine string }
+	if !httpx.ReadJSON(w, r, &body) {
+		return
+	}
+	if !e.Supported {
+		http.Error(w, "installation is only available on Linux", http.StatusServiceUnavailable)
+		return
+	}
+	steps, err := installSteps(osID(e.OSRelease), body.Engine)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	found := e.Detect(r.Context())
+	if body.Engine == "git" {
+		if e.hasGit(r.Context()) {
+			http.Error(w, "Git is already installed", http.StatusConflict)
+			return
+		}
+	} else if body.Engine == "caddy" {
+		if e.HasCaddy(r.Context()) {
+			http.Error(w, "Caddy is already installed", http.StatusConflict)
+			return
+		}
+		// the Caddy container of earlier versions would keep ports 80 and 443 busy
+		if found != "" {
+			e.Run(r.Context(), io.Discard, found, "rm", "-f", LegacyProxyName)
+		}
+	} else if found != "" {
+		http.Error(w, "a container engine is already installed", http.StatusConflict)
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.installing {
+		http.Error(w, "installation already running", http.StatusConflict)
+		return
+	}
+	e.installing, e.failed, e.log = true, "", &LogBuffer{}
+	go e.runInstall(steps, e.log)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// runInstall outlives the request: closing the browser must not interrupt apt.
+func (e *Engine) runInstall(steps [][]string, out *LogBuffer) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	var failed string
+	for _, s := range steps {
+		fmt.Fprintf(out, "$ %s\n", strings.Join(s, " "))
+		if err := e.Run(ctx, out, s[0], s[1:]...); err != nil {
+			failed = fmt.Sprintf("%s failed: %v", s[0], err)
+			break
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.installing, e.failed = false, failed
+}
+
+func (e *Engine) Routes(mux *http.ServeMux, a httpx.Guard) {
+	mux.HandleFunc("GET /api/engine", a.Require(e.state))
+	mux.HandleFunc("GET /api/software", a.Require(e.serveSoftware))
+	mux.HandleFunc("POST /api/engine/install", a.RequireAdmin(e.install))
+}

@@ -8,8 +8,8 @@ The goal is one panel for both worlds: classic hosting management (sites, domain
 
 Speed, low weight and performance are the main focus of the project. A control panel should leave the server's resources to the apps it manages.
 
-- **No server dependencies:** a single static Go binary. The only direct third-party module is the embedded SQLite driver.
-- **Small payload:** about 60 KB for the whole web app with Brotli.
+- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Direct third-party modules: the embedded SQLite driver and `golang.org/x/crypto`.
+- **Small payload:** about 80 KB for the whole web app with Brotli.
 - **No runtime compression cost:** assets are compressed at build time (Brotli q11, gzip q9).
 - **Aggressive caching:** hashed assets are served as immutable.
 - **Lean UI runtime:** [`@tanstack/redact`](https://www.npmjs.com/package/@tanstack/redact) and few dependencies.
@@ -22,40 +22,34 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 
 | Area | Inspiration | State |
 |---|---|---|
-| Domains and SSL, with a form and a live Caddyfile editor | Plesk | UI only, changes are not sent to Caddy |
+| Domains and SSL, with a form and a live Caddyfile editor | Plesk | Preview, nothing is sent to Caddy |
 | Sites: service, static, PHP | Plesk | UI only |
-| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through the server's Caddy ([details](docs/vm.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
+| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through the server's Caddy ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
 | Deploy history and rollback | Coolify, Dokploy | Not implemented |
 | Command palette and keyboard shortcuts | | Working |
 | Databases | | Database and cache services, created from templates |
-| First setup, login, users and roles ([details](docs/vm.md#first-setup-and-users)) | | Working |
-| File browser ([details](docs/vm.md#file-browser)) | Plesk | Read-only |
-| Monitoring (CPU and RAM of the last hour, uptime, load) and system logs ([details](docs/vm.md#monitoring-and-logs)) | Plesk | Read-only, Linux only |
-| Backups, server settings | | Not implemented |
+| First setup, login, users and roles ([details](docs/usage.md#first-setup-and-users)) | | Working |
+| File browser ([details](docs/usage.md#file-browser)) | Plesk | Read-only |
+| Monitoring (CPU and RAM of the last hour, uptime, load) and system logs ([details](docs/usage.md#monitoring-and-logs)) | Plesk | Read-only, Linux only |
+| Cron jobs, backups | | Not implemented |
 
 ## Stack
 
-- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for the users. Serves precompressed assets (Brotli, gzip) with SPA fallback.
+- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. Serves precompressed assets (Brotli, gzip) with SPA fallback.
 - **Web:** React, TypeScript, Vite, Tailwind CSS.
 
-## Requirements
+## Quick start
 
-- Go (version in `go.mod`)
-- Node.js and [pnpm](https://pnpm.io/)
-- [Task](https://taskfile.dev/)
-
-## Usage
+You need Go, Node.js, [pnpm](https://pnpm.io/) and [Task](https://taskfile.dev/) ([versions](docs/development.md#requirements)).
 
 ```sh
-task run        # build the web app and start the server on http://localhost:8080
-task web:dev    # Vite dev server, needs the Go server too (go run .)
-task web:test   # run web tests
-task build      # build the roost-desk binary
-task clean      # remove build output
+task run        # build and start the panel on http://localhost:8080
 ```
 
-On first start the server log shows the setup code that creates the administrator. Locally the database is in `data/` (override with `ROOST_DATA`).
+On first start the server log shows the setup code that creates the administrator.
 
-The binary reads `web/dist` relative to the working directory, so run it from the project root.
+> The panel runs as root on a server and uses plain HTTP. Read [security](docs/security.md) and try it on a [test VM](docs/vm.md).
 
-To try the panel on a test virtual machine (`task vm:deploy`), see [docs/vm.md](docs/vm.md).
+## Documentation
+
+See [docs/](docs/README.md): usage, security, configuration, development, architecture, test VM and [known issues](docs/known-issues.md).

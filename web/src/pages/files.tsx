@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearch } from 'wouter'
 import { ArrowLeft, Download, File, Folder, Link2 } from 'lucide-react'
-import { Button } from '../components/ui/button'
-import { focusRing } from '../components/ui/focus'
-import { contentUrl, filesHref, formatSize, getListing, readPreview, type Entry, type Listing } from '../lib/files'
+import { Button } from '@/components/ui/button'
+import { focusRing } from '@/components/ui/focus'
+import { contentUrl, formatSize, getListing, readPreview, type Entry, type Listing } from '@/features/files/files'
+import { filesHref } from '@/lib/files-href'
 
 type State =
   | { kind: 'loading' }
