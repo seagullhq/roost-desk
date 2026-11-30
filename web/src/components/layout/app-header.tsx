@@ -2,6 +2,7 @@ import { useApi } from '@/lib/use-api'
 import { Bell, Menu, PanelLeftClose, PanelLeftOpen, Search, Server } from 'lucide-react'
 import { useSession } from '@/lib/auth'
 import { UserMenu } from './user-menu'
+import { ThemeButton } from './theme-button'
 import { NAV_ID } from './sidebar'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
@@ -56,6 +57,8 @@ export function AppHeader({
           <span aria-hidden="true" className="hidden flex-1 truncate text-left md:inline">Search…</span>
           <Kbd fineOnly aria-hidden="true">⌘K</Kbd>
         </Button>
+
+        <ThemeButton />
 
         <Button onClick={onOpenNotifications} aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'} className="relative">
           <Bell size={17} aria-hidden="true" />

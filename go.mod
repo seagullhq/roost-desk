@@ -6,6 +6,8 @@ go 1.27.4
 ignore ./web/node_modules
 
 require (
+	github.com/coder/websocket v1.8.15
+	github.com/creack/pty v1.1.24
 	golang.org/x/crypto v0.59.0
 	modernc.org/sqlite v1.63.0
 )

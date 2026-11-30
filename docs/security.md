@@ -11,6 +11,7 @@
 - Adding or deleting a user asks for your password again.
 - Passwords are hashed with Argon2id. Hashes of earlier versions (PBKDF2) are upgraded at the next login; after that, an older version of the panel can't verify them.
 - New passwords are checked against [Have I Been Pwned](https://haveibeenpwned.com/API/v3): the server sends only the first 5 characters of the password's SHA-1, never the password. If the service is unreachable the password is accepted. To turn the check off, set `ROOST_BREACH_CHECK=off` in `/etc/roost-desk.env`.
+- The terminal gives a root shell to administrators after the password is entered again. Without HTTPS in front of the panel it travels unencrypted.
 - Requests that change something are refused when a browser sends them from another site.
 - Logins, failures and password changes are written to the service log (`task vm:logs`).
 
@@ -22,4 +23,4 @@ The service runs as `root` to manage the container engine. Actions that change t
 
 ## Network
 
-The server listens on port 8080 on every interface and has no option to change it. Close the port in the firewall and reach the panel through an SSH tunnel. Open problems are listed in [known issues](known-issues.md).
+The server listens on every interface, on port 8080 unless another one is chosen. Close the port in the firewall and reach the panel through an SSH tunnel. Open problems are listed in [known issues](known-issues.md).

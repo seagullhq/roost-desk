@@ -4,6 +4,9 @@ import { Bell, Box, Check, Database, Keyboard, PanelLeft, Play, Rocket, RotateCw
 import { type Project, type Resource } from '@/types/resource'
 import { navigation, type Section } from '@/config/navigation'
 import { useApi } from '@/lib/use-api'
+import { useSession } from '@/lib/auth'
+import { NotificationsDialog } from '@/features/notifications/notifications'
+import { markRead, type Notifications } from '@/features/notifications/api'
 import { pinProject, pinService, serviceAction, toResource, type ApiService, type ServiceAction } from '@/features/services/api'
 import { usePins } from '@/features/services/use-pins'
 import { readCollapsed, writeCollapsed } from './sidebar-state'
@@ -43,7 +46,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
     (r, on) => pinService(r.id, on).then(services.reload), pinFailed)
   const { items: folders, pin: pinFolder } = usePins(Array.isArray(projects.data) ? projects.data : [], projects.data,
     (p, on) => pinProject(p.id, on).then(projects.reload), pinFailed)
-  const [unread, setUnread] = useState(0)
+  const admin = useSession()?.role === 'admin'
+  // the server refuses them to the others: their address answers with the session
+  const notifications = useApi<Notifications>(admin ? '/api/notifications' : '/api/session', 5000)
+  const events = admin && Array.isArray(notifications.data?.items) ? notifications.data : null
+  const unread = events?.unread ?? 0
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [stack, setStack] = useState<Page[]>([{ kind: 'root' }])
@@ -106,7 +114,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }
 
   const log = (msg: string) => {
-    setUnread(n => n + 1)
     setNotice(msg)
   }
   // asks the server; the new status arrives with the next refresh
@@ -209,9 +216,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   // ---- notifications ----
   function openNotifications() {
-    setUnread(0)
-    requestAnimationFrame(() => document.getElementById('feed-title')?.focus())
+    setNotificationsOpen(true)
   }
+  // what arrives while the list is open is read too
+  const newest = events?.items[0]?.id ?? 0
+  useEffect(() => {
+    if (notificationsOpen && unread > 0) markRead(newest).then(notifications.reload, () => {})
+  }, [notificationsOpen, newest, unread, notifications.reload])
 
   return (
     <div className="flex h-screen bg-slate-50 text-slate-800 text-sm">
@@ -271,6 +282,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </AppContext>
         </main>
       </div>
+
+      <NotificationsDialog
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        admin={admin}
+        items={events?.items ?? []}
+        error={admin ? notifications.error : ''}
+        onChange={notifications.reload}
+      />
 
       {pending && (
         <ConfirmDialog

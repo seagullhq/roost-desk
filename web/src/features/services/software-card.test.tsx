@@ -11,7 +11,7 @@ afterEach(() => {
 it('offers to install what is missing, but only one engine', async () => {
   const item = (name: string, installed: boolean) => ({ name, installed, version: '', compose: '', service: '' })
   vi.stubGlobal('fetch', async (url: string) => Response.json(url === '/api/engine'
-    ? { supported: true, engine: 'docker', caddy: false, git: false, installing: false, error: '', log: '' }
+    ? { supported: true, engine: 'docker', proxy: '', git: false, installing: false, error: '', log: '' }
     : [item('Docker', true), item('Podman', false), item('Caddy', false), item('Git', false)]))
   render(<SessionContext.Provider value={{ name: 'admin', role: 'admin' }}><SoftwareCard /></SessionContext.Provider>)
 

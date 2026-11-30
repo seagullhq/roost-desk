@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ func ExecRunner(ctx context.Context, out io.Writer, name string, args ...string)
 		"GIT_ALLOW_PROTOCOL=https:ssh", "GIT_SSH_COMMAND=ssh -o BatchMode=yes",
 		"PODMAN_COMPOSE_WARNING_LOGS=false")
 	cmd.Stdout, cmd.Stderr = out, out
+	// a process left in the background must not keep the command waiting
+	cmd.WaitDelay = 10 * time.Second
 	return cmd.Run()
 }
 
@@ -106,11 +109,79 @@ func osID(osRelease string) string {
 	return ""
 }
 
-// HasCaddy reports whether Caddy is installed on the server.
-func (e *Engine) HasCaddy(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+// proxies are the web servers that can route the domains.
+var proxies = []struct{ name, unit, bin, flag string }{
+	{"caddy", "caddy", "caddy", "version"},
+	{"nginx", "nginx", "nginx", "-v"},
+	{"apache", "apache2", "apache2ctl", "-v"},
+}
+
+// Proxy returns the web server in use: the first installed one that is running, else
+// the first installed one; empty if none is.
+func (e *Engine) Proxy(ctx context.Context) string {
+	if !e.Supported {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return e.Supported && e.Run(ctx, io.Discard, "caddy", "version") == nil
+	installed := ""
+	for _, p := range proxies {
+		if e.Run(ctx, io.Discard, p.bin, p.flag) != nil {
+			continue
+		}
+		if e.Run(ctx, io.Discard, "systemctl", "is-active", "--quiet", p.unit) == nil {
+			return p.name
+		}
+		if installed == "" {
+			installed = p.name
+		}
+	}
+	return installed
+}
+
+// InstalledProxies returns the web servers installed on the server.
+func (e *Engine) InstalledProxies(ctx context.Context) []string {
+	if !e.Supported {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var out []string
+	for _, p := range proxies {
+		if e.Run(ctx, io.Discard, p.bin, p.flag) == nil {
+			out = append(out, p.name)
+		}
+	}
+	return out
+}
+
+// ProxyUnit is the systemd unit of a web server.
+func ProxyUnit(name string) string {
+	for _, p := range proxies {
+		if p.name == name {
+			return p.unit
+		}
+	}
+	return ""
+}
+
+// Installing reports whether an installation is running.
+func (e *Engine) Installing() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.installing
+}
+
+// keepStopped changes the installation of a web server while another one is in use:
+// the new one must not take its ports, nor start at boot.
+func keepStopped(steps [][]string, unit string) [][]string {
+	out := [][]string{{"systemctl", "mask", unit}}
+	for _, s := range steps {
+		if s[0] != "systemctl" {
+			out = append(out, s)
+		}
+	}
+	return append(out, []string{"systemctl", "unmask", unit}, []string{"systemctl", "disable", "--now", unit})
 }
 
 // hasGit reports whether git is installed on the server.
@@ -128,11 +199,51 @@ func installSteps(distro, name string) ([][]string, error) {
 			{"apt-get", "install", "-y", "git"},
 		}, nil
 	}
-	if name == "caddy" && (distro == "ubuntu" || distro == "debian") {
+	if distro == "ubuntu" || distro == "debian" {
+		var web, unit string
+		switch name {
+		case "caddy":
+			web, unit = "caddy", "caddy"
+		case "nginx":
+			web, unit = "nginx", "nginx"
+		case "apache":
+			web, unit = "apache2", "apache2"
+		}
+		if web != "" {
+			install := []string{"apt-get", "install", "-y", web}
+			// the others obtain certificates by themselves
+			if name != "caddy" {
+				install = append(install, "certbot")
+			}
+			steps := [][]string{{"apt-get", "update"}, install}
+			if name == "apache" {
+				steps = append(steps, []string{"a2enmod", "proxy", "proxy_http", "headers", "ssl", "alias"})
+			}
+			steps = append(steps, []string{"systemctl", "enable", "--now", unit})
+			if name == "apache" {
+				// loads the modules enabled above
+				steps = append(steps, []string{"systemctl", "restart", unit})
+			}
+			return steps, nil
+		}
+	}
+	// installed disabled: it is enabled from the Firewall page
+	if name == "ufw" && (distro == "ubuntu" || distro == "debian") {
 		return [][]string{
 			{"apt-get", "update"},
-			{"apt-get", "install", "-y", "caddy"},
-			{"systemctl", "enable", "--now", "caddy"},
+			{"apt-get", "install", "-y", "ufw"},
+		}, nil
+	}
+	if name == "postfix" && (distro == "ubuntu" || distro == "debian") {
+		return [][]string{
+			{"apt-get", "update"},
+			{"apt-get", "install", "-y", "postfix", "opendkim", "opendkim-tools", "libsasl2-modules", "ca-certificates"},
+			// the package may install without a configuration
+			{"touch", "/etc/postfix/main.cf"},
+			// closed to the network until it is configured in the panel
+			{"postconf", "-e", "inet_interfaces=loopback-only", "mynetworks=127.0.0.0/8 [::1]/128"},
+			{"systemctl", "enable", "postfix"},
+			{"systemctl", "restart", "postfix"},
 		}, nil
 	}
 	var packages []string
@@ -159,19 +270,19 @@ func installSteps(distro, name string) ([][]string, error) {
 
 func (e *Engine) state(w http.ResponseWriter, r *http.Request) {
 	found := e.Detect(r.Context())
-	caddy := e.HasCaddy(r.Context())
+	proxy := e.Proxy(r.Context())
 	git := e.hasGit(r.Context())
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := struct {
 		Supported  bool   `json:"supported"`
 		Engine     string `json:"engine"` // empty: none ready
-		Caddy      bool   `json:"caddy"`
+		Proxy      string `json:"proxy"`  // web server; empty: none
 		Git        bool   `json:"git"`
 		Installing bool   `json:"installing"`
 		Error      string `json:"error"`
 		Log        string `json:"log"`
-	}{Supported: e.Supported, Engine: found, Caddy: caddy, Git: git, Installing: e.installing, Error: e.failed}
+	}{Supported: e.Supported, Engine: found, Proxy: proxy, Git: git, Installing: e.installing, Error: e.failed}
 	if e.log != nil {
 		out.Log = e.log.String()
 	}
@@ -198,14 +309,29 @@ func (e *Engine) install(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Git is already installed", http.StatusConflict)
 			return
 		}
-	} else if body.Engine == "caddy" {
-		if e.HasCaddy(r.Context()) {
-			http.Error(w, "Caddy is already installed", http.StatusConflict)
+	} else if body.Engine == "caddy" || body.Engine == "nginx" || body.Engine == "apache" {
+		installed := e.InstalledProxies(r.Context())
+		if slices.Contains(installed, body.Engine) {
+			http.Error(w, "this web server is already installed", http.StatusConflict)
 			return
+		}
+		// they would compete for the same ports: switching is a separate choice
+		if len(installed) > 0 {
+			steps = keepStopped(steps, ProxyUnit(body.Engine))
 		}
 		// the Caddy container of earlier versions would keep ports 80 and 443 busy
 		if found != "" {
 			e.Run(r.Context(), io.Discard, found, "rm", "-f", LegacyProxyName)
+		}
+	} else if body.Engine == "postfix" {
+		if e.Run(r.Context(), io.Discard, "postconf", "-d", "mail_version") == nil {
+			http.Error(w, "Postfix is already installed", http.StatusConflict)
+			return
+		}
+	} else if body.Engine == "ufw" {
+		if e.Run(r.Context(), io.Discard, "ufw", "version") == nil {
+			http.Error(w, "UFW is already installed", http.StatusConflict)
+			return
 		}
 	} else if found != "" {
 		http.Error(w, "a container engine is already installed", http.StatusConflict)

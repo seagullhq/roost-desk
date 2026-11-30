@@ -9,6 +9,9 @@ import Databases from '@/pages/databases'
 import Files from '@/pages/files'
 import Backups from '@/pages/backups'
 import Cron from '@/pages/cron'
+import TerminalPage from '@/pages/terminal'
+import Email from '@/pages/email'
+import Firewall from '@/pages/firewall'
 import Monitoring from '@/pages/monitoring'
 import Settings from '@/pages/settings'
 import Profile from '@/pages/profile'
@@ -28,6 +31,9 @@ export default function App() {
         <Route path="/files" component={Files} />
         <Route path="/backups" component={Backups} />
         <Route path="/cron" component={Cron} />
+        <Route path="/terminal" component={TerminalPage} />
+        <Route path="/firewall" component={Firewall} />
+        <Route path="/email" component={Email} />
         <Route path="/monitoring" component={Monitoring} />
         <Route path="/settings/:section?" component={Settings} />
         <Route path="/profile" component={Profile} />

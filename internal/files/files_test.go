@@ -62,3 +62,28 @@ func TestFileBrowser(t *testing.T) {
 		t.Errorf("listing outside the root: %d", w.Code)
 	}
 }
+
+func TestExtraRoots(t *testing.T) {
+	volume := t.TempDir()
+	os.WriteFile(filepath.Join(volume, "a.txt"), []byte("data"), 0o644)
+	b := New("")
+	b.Extra = func(r *http.Request) []Root {
+		if _, err := r.Cookie("admin"); err != nil {
+			return nil
+		}
+		return []Root{{"shop / data", volume}}
+	}
+	admin := &http.Cookie{Name: "admin", Value: "1"}
+
+	var l listing
+	w := get(b.List, "", admin)
+	if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil || len(l.Entries) != 1 || l.Entries[0].Name != "shop / data" {
+		t.Fatal(err, w.Body)
+	}
+	if w := get(b.Content, filepath.Join(volume, "a.txt"), admin); w.Body.String() != "data" {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := get(b.Content, filepath.Join(volume, "a.txt")); w.Code != http.StatusForbidden {
+		t.Fatal("volume open to others:", w.Code)
+	}
+}

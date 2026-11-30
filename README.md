@@ -24,14 +24,18 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 |---|---|---|
 | Domains and SSL, with a form and a live Caddyfile editor | Plesk | Preview, nothing is sent to Caddy |
 | Sites: service, static, PHP | Plesk | UI only |
-| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through the server's Caddy ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
+| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through Caddy, nginx or Apache on the server ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
 | Deploy history and rollback | Coolify, Dokploy | Not implemented |
 | Command palette and keyboard shortcuts | | Working |
 | Databases | | Database and cache services, created from templates |
 | First setup, login, users and roles ([details](docs/usage.md#first-setup-and-users)) | | Working |
 | File browser ([details](docs/usage.md#file-browser)) | Plesk | Read-only |
 | Monitoring (CPU and RAM of the last hour, uptime, load) and system logs ([details](docs/usage.md#monitoring-and-logs)) | Plesk | Read-only, Linux only |
-| Cron jobs, backups | | Not implemented |
+| Backups and snapshots | Copies of services and of the panel, with restore | Implemented |
+| Terminal | Shell on the server or inside a service (xterm.js) | Implemented |
+| Firewall | Ports of the server, with UFW | Implemented |
+| Email | Sending only, with Postfix and DKIM, directly or through a relay | Implemented |
+| Cron jobs | Commands on the server or inside a service, with history | Implemented |
 
 ## Stack
 

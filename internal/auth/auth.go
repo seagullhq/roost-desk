@@ -103,6 +103,19 @@ func (a *Auth) User(r *http.Request) string {
 	return u.Name
 }
 
+// IsAdmin reports whether the request comes from a logged in administrator.
+func (a *Auth) IsAdmin(r *http.Request) bool {
+	u, ok := a.current(r)
+	return ok && u.Role == roleAdmin
+}
+
+// Confirm checks the password of the logged in user again, before a sensitive action.
+func (a *Auth) Confirm(w http.ResponseWriter, r *http.Request, password string) bool {
+	a.changeMu.Lock()
+	defer a.changeMu.Unlock()
+	return a.confirm(w, r, a.User(r), password)
+}
+
 // require lets the request through only with a valid session.
 func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

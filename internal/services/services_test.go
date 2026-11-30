@@ -102,7 +102,7 @@ func (f *fakeEngine) run(_ context.Context, out io.Writer, name string, args ...
 	defer f.mu.Unlock()
 	call := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, call)
-	if f.fail != "" && strings.Contains(call, f.fail) {
+	if f.fail != "" && slices.ContainsFunc(strings.Split(f.fail, "|"), func(part string) bool { return strings.Contains(call, part) }) {
 		return errors.New("boom")
 	}
 	if strings.Contains(call, "ps -a --filter") {
@@ -151,8 +151,8 @@ func TestServiceLifecycle(t *testing.T) {
 
 	spec := `{"type":"template","template":"wordpress","name":"blog","domain":"blog.example.com"}`
 	do(403, "POST", "/api/services", spec, bob)
-	// Caddy is required even without a domain
-	fake.fail = "caddy version"
+	// a web server is required even without a domain
+	fake.fail = "caddy version|nginx -v|apache2ctl -v"
 	do(503, "POST", "/api/services", `{"type":"image","image":"nginx","port":80,"name":"web"}`, admin)
 	fake.fail = ""
 	do(202, "POST", "/api/services", spec, admin)

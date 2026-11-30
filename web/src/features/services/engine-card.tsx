@@ -6,7 +6,7 @@ import { BrandIcon } from '@/components/ui/brand-icon'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
-const names = { docker: 'Docker', podman: 'Podman', caddy: 'Caddy', git: 'Git' }
+const names = { docker: 'Docker', podman: 'Podman', caddy: 'Caddy', nginx: 'nginx', apache: 'Apache', postfix: 'Postfix', ufw: 'UFW', git: 'Git' }
 
 export type InstallTarget = keyof typeof names
 
@@ -26,7 +26,7 @@ export function useInstaller(onStarted: () => void) {
     <ConfirmDialog
       open={choice !== null}
       title={`Install ${choice ? names[choice] : ''}?`}
-      description={`${choice === 'docker' ? 'Only Docker is installed, not Podman. ' : choice === 'podman' ? 'Only Podman is installed, not Docker. ' : ''}Packages are installed on the server with apt, as root${choice === 'git' ? '' : ', and their services are enabled'}.`}
+      description={`${choice === 'docker' ? 'Only Docker is installed, not Podman. ' : choice === 'podman' ? 'Only Podman is installed, not Docker. ' : ''}Packages are installed on the server with apt, as root${choice === 'git' ? '' : choice === 'ufw' ? '. The firewall stays disabled until you enable it from the Firewall page' : ', and their services are enabled'}.`}
       confirmLabel="Install"
       onConfirm={install}
       onCancel={() => choose(null)}
@@ -35,7 +35,7 @@ export function useInstaller(onStarted: () => void) {
   return { choose, failed, dialog }
 }
 
-// hidden while an engine, Caddy and Git are ready; otherwise explains what is missing
+// hidden while an engine, a web server and Git are ready; otherwise explains what is missing
 export function EngineCard({ ready = null }: { ready?: ReactNode }) {
   const admin = useSession()?.role === 'admin'
   const { data, error, reload } = useApi<EngineState>('/api/engine', 3000)
@@ -43,7 +43,7 @@ export function EngineCard({ ready = null }: { ready?: ReactNode }) {
 
   if (error) return <p role="alert" className="mb-3 text-xs text-red-700">Container engine status unavailable: {error}</p>
   if (!data) return null
-  if (data.engine && data.caddy && data.git) return ready
+  if (data.engine && data.proxy && data.git) return ready
 
   return (
     <section aria-label="Container engine" className="mb-3 flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
@@ -66,20 +66,22 @@ export function EngineCard({ ready = null }: { ready?: ReactNode }) {
               )}
             </fieldset>
           )}
-          {!data.caddy && (
+          {!data.proxy && (
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 font-semibold">{data.engine ? 'Caddy' : '2. Caddy'}: required</legend>
-              <p>Caddy is not installed. It is needed with either engine.</p>
+              <legend className="mb-1 font-semibold">{data.engine ? '' : '2. '}Web server: choose only one</legend>
+              <p>Caddy, nginx <strong>or</strong> Apache routes the domains. Caddy handles HTTPS by itself; the others use certbot.</p>
               {admin && (
-                <div className="flex">
-                  <Button size="md" variant="outline" onClick={() => choose('caddy')}><BrandIcon brand="caddy" />Install Caddy</Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['caddy', 'nginx', 'apache'] as const).map(w => (
+                    <Button key={w} size="md" variant="outline" onClick={() => choose(w)}><BrandIcon brand={w} />Install {names[w]}</Button>
+                  ))}
                 </div>
               )}
             </fieldset>
           )}
           {!data.git && (
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 font-semibold">{!data.engine && !data.caddy ? '3. ' : ''}Git</legend>
+              <legend className="mb-1 font-semibold">{!data.engine && !data.proxy ? '3. ' : ''}Git</legend>
               <p>Git is not installed. It is needed for services from a repository.</p>
               {admin && (
                 <div className="flex">

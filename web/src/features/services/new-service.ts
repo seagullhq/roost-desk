@@ -17,6 +17,10 @@ export type ServiceSpec = {
   template?: string
   repo?: string
   branch?: string
+  build?: 'dockerfile' | 'compose'
+  file?: string
+  env?: string
+  content?: string
 }
 
 export type Template = { id: string; name: string; description: string; kind: Resource['kind']; port: string }
@@ -50,15 +54,22 @@ export type Draft = {
   // git
   repo: string
   branch: string
+  gitBuild: 'dockerfile' | 'compose'
+  // empty: the default of the build
+  gitFile: string
+  // image, compose and git
+  env: string
+  // git: the file edited in the panel; empty: the one of the repository
+  gitContent: string
 }
 
 export const emptyDraft: Draft = {
   type: 'git', name: '', project: '', domain: '', folder: '/srv/site',
   dockerMode: 'image', image: '', compose: 'services:\n  app:\n    image: nginx:alpine\n', expose: 'app',
-  port: '', template: templates[0].id, repo: '', branch: 'main',
+  port: '', template: templates[0].id, repo: '', branch: 'main', gitBuild: 'dockerfile', gitFile: '', env: '', gitContent: '',
 }
 
-export type DraftErrors = Partial<Record<'name' | 'project' | 'domain' | 'folder' | 'image' | 'compose' | 'expose' | 'port' | 'repo' | 'branch', string>>
+export type DraftErrors = Partial<Record<'name' | 'project' | 'domain' | 'folder' | 'image' | 'compose' | 'expose' | 'port' | 'repo' | 'branch' | 'gitFile' | 'env' | 'gitContent', string>>
 
 // the same rules of the server (internal/services/compose.go): keep them aligned
 const NAME = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/
@@ -66,9 +77,13 @@ const IMAGE = /^[a-z0-9]+([._\-/:][a-z0-9]+)*(:\w[\w.-]{0,127})?(@sha256:[a-f0-9
 // https without credentials, or SSH in the user@host:path form
 const REPO = /^(https:\/\/[A-Za-z0-9][^\s/@]*(\/[^\s@]+)+|[A-Za-z0-9_][\w.-]*@[A-Za-z0-9][\w.-]*:[\w~./-]+)$/
 const BRANCH = /^(?!.*\.\.)\w[\w./-]*$/
+// a path inside the repository
+const FILE = /^(?!(.*\/)?\.\.(\/|$))[\w.][\w./-]{0,199}$/
 
 // git apps usually listen on 3000, web images on 80
 export const defaultPort = (d: Draft) => (d.type === 'git' ? '3000' : '80')
+
+export const defaultFile = (d: Draft) => (d.gitBuild === 'compose' ? 'docker-compose.yml' : 'Dockerfile')
 
 export const templateOf = (d: Draft) => templates.find(t => t.id === d.template)
 
@@ -114,7 +129,15 @@ export function validateDraft(d: Draft, resources: Resource[]): DraftErrors {
   if (d.type === 'git') {
     if (!REPO.test(d.repo.trim())) errors.repo = 'Use https://host/owner/repo (without credentials) or git@host:owner/repo.'
     if (!BRANCH.test(d.branch.trim())) errors.branch = 'Invalid branch name.'
+    if (d.gitFile.trim() && !FILE.test(d.gitFile.trim())) errors.gitFile = 'A path inside the repository, without spaces.'
+    if (d.gitBuild === 'compose' && domain && !/^[A-Za-z0-9][\w.-]*$/.test(d.expose.trim())) errors.expose = 'Name of the Compose service that receives the domain.'
   }
+  if (d.type === 'docker' || d.type === 'git') {
+    const bad = d.env.trim().split('\n').findIndex(l => l.trim() !== '' && !/^(#|[A-Za-z_]\w*=)/.test(l.trim()))
+    if (bad >= 0) errors.env = `Line ${bad + 1}: use NAME=value.`
+    else if (new TextEncoder().encode(d.env).length > 32 * 1024) errors.env = 'The variables are larger than 32 KB.'
+  }
+  if (d.type === 'git' && new TextEncoder().encode(d.gitContent).length > 64 * 1024) errors.gitContent = 'The file is larger than 64 KB.'
   const port = Number(d.port || defaultPort(d))
   if ((d.type === 'docker' || d.type === 'git') && !(/^\d*$/.test(d.port) && port >= 1 && port <= 65535)) errors.port = 'Port between 1 and 65535.'
 
@@ -138,6 +161,10 @@ export function fromSpec(s: ServiceSpec): Draft {
     template: s.template ?? emptyDraft.template,
     repo: s.repo ?? '',
     branch: s.branch ?? emptyDraft.branch,
+    gitBuild: s.build || emptyDraft.gitBuild,
+    gitFile: s.file ?? '',
+    env: s.env ?? '',
+    gitContent: s.content ?? '',
   }
 }
 
@@ -145,12 +172,17 @@ export function fromSpec(s: ServiceSpec): Draft {
 export function toSpec(d: Draft): ServiceSpec {
   const base = { name: d.name, project: d.project.trim(), domain: d.domain.trim().toLowerCase(), port: 0 }
   const port = Number(d.port || defaultPort(d))
+  const env = d.env.trim() ? { env: `${d.env.trim()}\n` } : {}
   switch (d.type) {
     case 'static': return { ...base, type: 'static', folder: d.folder.trim() }
     case 'template': return { ...base, type: 'template', template: d.template }
-    case 'git': return { ...base, type: 'git', port, repo: d.repo.trim(), branch: d.branch.trim() }
+    case 'git': {
+      const content = d.gitContent.trim() ? { content: d.gitContent } : {}
+      const git = { ...base, ...env, ...content, type: 'git' as const, port, repo: d.repo.trim(), branch: d.branch.trim(), build: d.gitBuild, file: d.gitFile.trim() || defaultFile(d) }
+      return d.gitBuild === 'compose' ? { ...git, expose: d.expose.trim() } : git
+    }
     case 'docker': return d.dockerMode === 'image'
-      ? { ...base, type: 'image', port, image: d.image.trim() }
-      : { ...base, type: 'compose', port, compose: d.compose, expose: d.expose.trim() }
+      ? { ...base, ...env, type: 'image', port, image: d.image.trim() }
+      : { ...base, ...env, type: 'compose', port, compose: d.compose, expose: d.expose.trim() }
   }
 }

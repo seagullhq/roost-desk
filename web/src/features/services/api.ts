@@ -5,7 +5,7 @@ import { templates, type ServiceSpec } from './new-service'
 // services of the server, as returned by /api/services
 export type ApiService = ServiceSpec & { id: string; projectId?: number; pinned?: number; status: Resource['status']; error: string; containers?: Resource['containers'] }
 export type ServiceDetail = ApiService & { secrets: Record<string, string>; host: string; deployLog: string; logs: string }
-export type EngineState = { supported: boolean; engine: string; caddy: boolean; git: boolean; installing: boolean; error: string; log: string }
+export type EngineState = { supported: boolean; engine: string; proxy: string; git: boolean; installing: boolean; error: string; log: string }
 export type ServiceAction = 'deploy' | 'start' | 'stop' | 'restart' | 'delete'
 
 export function toResource(s: ApiService): Resource {
@@ -47,6 +47,17 @@ async function change(method: string, url: string, body?: unknown) {
   if (res.status === 401) sessionExpired()
   if (!res.ok) throw await failure(res)
 }
+
+const uploadUrl = (id: string, name: string) => `/api/services/${encodeURIComponent(id)}/uploads?name=${encodeURIComponent(name)}`
+
+export async function uploadFile(id: string, name: string, file: Blob) {
+  const res = await fetch(uploadUrl(id, name), { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+  if (res.status === 401) sessionExpired()
+  if (!res.ok) throw await failure(res)
+}
+export const deleteUpload = (id: string, name: string) => change('DELETE', uploadUrl(id, name))
+
+export const switchWebServer = (name: string) => change('POST', '/api/webserver', { name })
 
 export const createProject = (name: string) => change('POST', '/api/projects', { name })
 export const renameProject = (id: number, name: string) => change('PUT', `/api/projects/${id}`, { name })

@@ -16,7 +16,7 @@ it('offers the main services after the first setup', async () => {
       created = true
       return new Response(null, { status: 204 })
     }
-    if (url === '/api/engine') return Response.json({ supported: true, engine: '', caddy: false, git: false, installing: false, error: '', log: '' })
+    if (url === '/api/engine') return Response.json({ supported: true, engine: '', proxy: '', git: false, installing: false, error: '', log: '' })
     return Response.json({ setupRequired: !created, user: created ? { name: 'admin', role: 'admin' } : null })
   }))
   // not provided by jsdom
@@ -34,6 +34,8 @@ it('offers the main services after the first setup', async () => {
   expect(await screen.findByRole('button', { name: 'Install Docker' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Install Podman' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Install Caddy' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Install nginx' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Install Apache' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Install Git' })).toBeTruthy()
   expect(screen.queryByText('panel')).toBeNull()
 

@@ -8,6 +8,8 @@ import type { Resource } from '@/types/resource'
 import type { ServiceDetail } from '@/features/services/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Shell } from '@/features/terminal/shell'
+import { Uploads } from '@/features/services/uploads'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { sourceLabel, statusLabel, statusTone } from '@/features/services/resource-row'
 
@@ -63,8 +65,11 @@ function Detail({ resource: r }: { resource: Resource }) {
       </header>
 
       {admin
-        ? <Info id={r.id} />
+        ? <Info id={r.id} busy={busy} />
         : <p className={`${card} text-slate-600`}>Configuration, logs and actions are visible to administrators only.</p>}
+
+      {/* outside Info: a failed refresh of the details must not close the shell */}
+      {admin && <Shell service={r} />}
 
       <ConfirmDialog
         open={deleting}
@@ -81,7 +86,7 @@ function Detail({ resource: r }: { resource: Resource }) {
   )
 }
 
-function Info({ id }: { id: string }) {
+function Info({ id, busy }: { id: string; busy: boolean }) {
   const { data, error } = useApi<ServiceDetail>(`/api/services/${encodeURIComponent(id)}`, 3000)
   if (error) return <p role="alert" className="text-xs text-red-700">{error}</p>
   if (!data) return <p role="status" className="text-xs text-slate-500">Loading…</p>
@@ -106,6 +111,7 @@ function Info({ id }: { id: string }) {
           </dl>
         </details>
       )}
+      {(data.type === 'compose' || (data.type === 'git' && data.build === 'compose')) && <Uploads id={id} busy={busy} />}
       {data.compose && <Output title="Compose file" text={data.compose} />}
       <Output title="Last operation" text={data.deployLog || 'No output.'} />
       <Output title="Container logs" text={data.logs || 'Available while the service is running.'} />

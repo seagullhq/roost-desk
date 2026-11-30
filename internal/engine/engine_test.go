@@ -20,7 +20,7 @@ func TestEngineInstallLeavesCaddyToTheUser(t *testing.T) {
 	done := make(chan struct{})
 	run := func(_ context.Context, _ io.Writer, name string, args ...string) error {
 		call := name + " " + strings.Join(args, " ")
-		if call == "caddy version" || strings.HasSuffix(call, " info") {
+		if call == "caddy version" || strings.HasSuffix(call, " -v") || strings.HasSuffix(call, " info") {
 			return errors.New("not found")
 		}
 		mu.Lock()
@@ -51,8 +51,24 @@ func TestEngineInstallLeavesCaddyToTheUser(t *testing.T) {
 	}
 }
 
+func TestSecondWebServerStaysStopped(t *testing.T) {
+	steps, err := installSteps("debian", "apache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for _, s := range keepStopped(steps, "apache2") {
+		calls = append(calls, strings.Join(s, " "))
+	}
+	all := strings.Join(calls, "; ")
+	if calls[0] != "systemctl mask apache2" || calls[len(calls)-1] != "systemctl disable --now apache2" ||
+		strings.Contains(all, "enable --now") || strings.Contains(all, "restart") || !strings.Contains(all, "apt-get install -y apache2 certbot") {
+		t.Fatal(all)
+	}
+}
+
 func TestInstallSteps(t *testing.T) {
-	for _, name := range []string{"caddy", "git"} {
+	for _, name := range []string{"caddy", "nginx", "apache", "git"} {
 		if _, err := installSteps("debian", name); err != nil {
 			t.Error(err)
 		}

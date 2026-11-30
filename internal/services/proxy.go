@@ -72,11 +72,22 @@ func restore(path string, content []byte) error {
 	return os.WriteFile(path, content, 0o644)
 }
 
-// updateProxy writes the routes of all services and reloads Caddy. A configuration
-// that Caddy rejects is rolled back.
+// updateProxy writes the routes of all services and reloads the web server. A
+// configuration that it rejects is rolled back.
 func (m *Manager) updateProxy(ctx context.Context, out io.Writer, bin string) error {
 	m.proxyMu.Lock()
 	defer m.proxyMu.Unlock()
+	// frees ports 80 and 443; the error only means there is no such container
+	m.engine.Run(ctx, io.Discard, bin, "rm", "-f", engine.LegacyProxyName)
+	return m.writeRoutes(ctx, out, bin, m.engine.Proxy(ctx))
+}
+
+// writeRoutes configures a web server and reloads it, starting it if stopped. The
+// caller holds proxyMu.
+func (m *Manager) writeRoutes(ctx context.Context, out io.Writer, bin, name string) error {
+	if webServers[name].unit != "" {
+		return m.updateWebServer(ctx, out, name)
+	}
 	services, err := m.list()
 	if err != nil {
 		return err
@@ -111,8 +122,6 @@ func (m *Manager) updateProxy(ctx context.Context, out io.Writer, bin string) er
 		return errors.Join(fmt.Errorf("Caddy rejected the configuration: %w", err), undo)
 	}
 
-	// frees ports 80 and 443; the error only means there is no such container
-	m.engine.Run(ctx, io.Discard, bin, "rm", "-f", engine.LegacyProxyName)
 	if err := m.engine.Run(ctx, out, "systemctl", "reload-or-restart", "caddy"); err != nil {
 		return fmt.Errorf("Caddy reload: %w (are ports 80 and 443 free?)", err)
 	}

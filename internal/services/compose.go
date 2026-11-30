@@ -4,13 +4,16 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
+	maxFile    = 64 * 1024                   // of a Compose file or Dockerfile
 	network    = "roost-desk"                // lets the services reach each other
 	caddyImage = "docker.io/library/caddy:2" // serves the static sites
 )
@@ -30,6 +33,14 @@ type serviceSpec struct {
 	Template string `json:"template,omitempty"`
 	Repo     string `json:"repo,omitempty"` // git
 	Branch   string `json:"branch,omitempty"`
+	Build    string `json:"build,omitempty"` // git: dockerfile or compose; empty: dockerfile
+	File     string `json:"file,omitempty"`  // git: the file to build, relative to the repository
+
+	// git: replaces the content of File after every clone; empty: the repository's
+	Content string `json:"content,omitempty"`
+
+	// image, compose and git: variables, one NAME=value per line. They can hold passwords.
+	Env string `json:"env,omitempty"`
 
 	// set by the server, never taken from the request: loopback port used by Caddy
 	HostPort int `json:"hostPort,omitempty"`
@@ -43,6 +54,8 @@ var (
 	repoURL     = regexp.MustCompile(`^(https://[A-Za-z0-9][^\s/@]*(/[^\s@]+)+|[A-Za-z0-9_][\w.-]*@[A-Za-z0-9][\w.-]*:[\w~./-]+)$`)
 	branchName  = regexp.MustCompile(`^\w[\w./-]*$`)
 	composeName = regexp.MustCompile(`^[A-Za-z0-9][\w.-]*$`)
+	repoFile    = regexp.MustCompile(`^[\w.][\w./-]{0,199}$`)
+	envLine     = regexp.MustCompile(`^[A-Za-z_]\w*=[^\x00\r]*$`)
 )
 
 // templates and the port their web interface or database listens on
@@ -111,13 +124,77 @@ func (s serviceSpec) normalize() (serviceSpec, error) {
 		if !branchName.MatchString(out.Branch) || strings.Contains(out.Branch, "..") {
 			return out, errors.New("invalid branch name")
 		}
+		out.Build, out.File = s.Build, strings.TrimSpace(s.File)
+		switch out.Build {
+		case "", "dockerfile":
+			out.Build = "dockerfile"
+			if out.File == "" {
+				out.File = "Dockerfile"
+			}
+		case "compose":
+			out.Expose = strings.TrimSpace(s.Expose)
+			if out.File == "" {
+				out.File = "docker-compose.yml"
+			}
+			if out.Domain != "" && !composeName.MatchString(out.Expose) {
+				return out, errors.New("enter the Compose service that receives the domain")
+			}
+		default:
+			return out, errors.New("build with a Dockerfile or a Compose file")
+		}
+		if !repoFile.MatchString(out.File) || !filepath.IsLocal(out.File) {
+			return out, errors.New("file: a path inside the repository, without spaces")
+		}
+		if strings.TrimSpace(s.Content) != "" {
+			if len(s.Content) > maxFile || !utf8.ValidString(s.Content) {
+				return out, errors.New("edited file: text of at most 64 KB")
+			}
+			out.Content = s.Content
+		}
 	default:
 		return out, errors.New("unknown service type")
+	}
+	if out.Type == "image" || out.Type == "compose" || out.Type == "git" {
+		env, err := normalizeEnv(s.Env)
+		if err != nil {
+			return out, err
+		}
+		out.Env = env
 	}
 	if out.Port < 1 || out.Port > 65535 {
 		return out, errors.New("port between 1 and 65535")
 	}
 	return out, nil
+}
+
+// normalizeEnv checks the variables: NAME=value lines, comments and empty lines.
+func normalizeEnv(text string) (string, error) {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if text == "" {
+		return "", nil
+	}
+	if len(text) > 32*1024 {
+		return "", errors.New("environment variables: at most 32 KB")
+	}
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		// the line is not quoted in the error: it can hold a password
+		if line != "" && !strings.HasPrefix(line, "#") && !envLine.MatchString(line) {
+			return "", fmt.Errorf("environment variables, line %d: use NAME=value", i+1)
+		}
+	}
+	return text + "\n", nil
+}
+
+// environment returns the variables as set in a generated Compose file.
+func environment(text string) obj {
+	out := obj{}
+	for line := range strings.Lines(text) {
+		if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok && !strings.HasPrefix(name, "#") {
+			out[name] = literal(value)
+		}
+	}
+	return out
 }
 
 // qualified adds the Docker Hub registry to short image names: Podman doesn't guess it.
@@ -158,12 +235,24 @@ func published(s serviceSpec) []string {
 	return []string{"127.0.0.1:" + strconv.Itoa(s.HostPort) + ":" + strconv.Itoa(s.Port)}
 }
 
+// ownCompose reports whether the user wrote the Compose file, here or in the repository.
+func ownCompose(s serviceSpec) bool {
+	return s.Type == "compose" || s.Type == "git" && s.Build == "compose"
+}
+
 // composeFiles returns the files of a service: compose.yaml, plus an override for raw
-// Compose files. Generated files are JSON, which is valid YAML and needs no escaping.
+// Compose files. A Compose file of a repository gets only the override. Generated files are JSON, which is valid YAML and needs no escaping.
 func composeFiles(id string, s serviceSpec, engine string, secrets map[string]string) (map[string][]byte, error) {
 	restart := restartPolicy(engine)
-	if s.Type == "compose" {
-		files := map[string][]byte{"compose.yaml": []byte(s.Compose)}
+	if ownCompose(s) {
+		files := map[string][]byte{}
+		if s.Type == "compose" {
+			files["compose.yaml"] = []byte(s.Compose)
+			// next to the file: read for ${NAME} and by "env_file: .env"
+			if s.Env != "" {
+				files[".env"] = []byte(s.Env)
+			}
+		}
 		if s.Domain == "" {
 			return files, nil
 		}
@@ -196,9 +285,20 @@ func composeFiles(id string, s serviceSpec, engine string, secrets map[string]st
 		app["volumes"] = []string{literal(s.Folder) + ":/site:ro"}
 	case "image":
 		app["image"] = qualified(s.Image)
+		if s.Env != "" {
+			app["environment"] = environment(s.Env)
+		}
 	case "git":
-		app["build"] = "./source"
-		app["environment"] = obj{"PORT": strconv.Itoa(s.Port)}
+		build := obj{"context": "./source"}
+		if s.File != "" {
+			build["dockerfile"] = literal(s.File)
+		}
+		app["build"] = build
+		env := environment(s.Env)
+		if _, set := env["PORT"]; !set {
+			env["PORT"] = strconv.Itoa(s.Port)
+		}
+		app["environment"] = env
 	case "template":
 		switch s.Template {
 		case "wordpress":

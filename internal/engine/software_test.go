@@ -32,6 +32,10 @@ func TestInspectSoftware(t *testing.T) {
 		{Name: "Docker", Installed: true, Version: "Docker version 28.0", Service: "active"},
 		{Name: "Podman"},
 		{Name: "Caddy", Installed: true, Version: "v2.9.1", Service: "inactive"},
+		{Name: "nginx"},
+		{Name: "Apache"},
+		{Name: "Postfix"},
+		{Name: "UFW"},
 		{Name: "Git"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {

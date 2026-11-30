@@ -19,3 +19,56 @@
     background-clip: padding-box;
   }
 }
+
+body {
+  margin: 0;
+  background: var(--color-slate-50);
+  color: var(--color-slate-800);
+}
+
+/* Dark theme: the colors of Tailwind are variables, so they are redefined here and
+   the components stay the same. Low numbers become backgrounds, high ones text.
+   "white" is the surface of cards and bars; white text stays white. */
+html.dark {
+  color-scheme: dark;
+  --color-white: #131c2e;
+  --color-slate-50: #0b1120;
+  --color-slate-100: #1e293b;
+  --color-slate-200: #29364d;
+  --color-slate-300: #3b4a63;
+  --color-slate-400: #64748b;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #a8b6ca;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-indigo-50: #1e1b4b;
+  --color-indigo-100: #312e81;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+  --color-red-50: #2d0f12;
+  --color-red-100: #4c1519;
+  --color-red-700: #fca5a5;
+  --color-green-100: #123d23;
+  --color-green-700: #86efac;
+  --color-emerald-700: #6ee7b7;
+  --color-amber-50: #2b1d07;
+  --color-amber-100: #43290a;
+  --color-amber-300: #92600e;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-violet-700: #c4b5fd;
+}
+
+.dark .text-white { color: #fff; }
+.dark .text-indigo-600 { color: #818cf8; }
+.dark :focus-visible { outline-color: #818cf8 !important; }
+/* solid backgrounds under white text, and the tooltips */
+.dark .bg-red-700 { background-color: #b91c1c; }
+.dark .bg-red-700:hover { background-color: #991b1b; }
+.dark .bg-slate-900 { background-color: #334155; }
+.dark dialog::backdrop { background-color: rgb(0 0 0 / 0.65); }
+/* logos too dark for a dark background */
+.dark [data-brand="ghost"], .dark [data-brand="mariadb"] { fill: #cbd5e1; }

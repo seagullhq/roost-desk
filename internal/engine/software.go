@@ -27,6 +27,11 @@ var softwareList = []struct {
 	// Podman has no daemon: this unit restarts the containers at boot
 	{name: "Podman", unit: "podman-restart", version: []string{"podman", "--version"}, compose: true},
 	{name: "Caddy", unit: "caddy", version: []string{"caddy", "version"}},
+	// nginx prints its version on the error output, captured too
+	{name: "nginx", unit: "nginx", version: []string{"nginx", "-v"}},
+	{name: "Apache", unit: "apache2", version: []string{"apache2ctl", "-v"}},
+	{name: "Postfix", unit: "postfix", version: []string{"postconf", "-d", "mail_version"}},
+	{name: "UFW", version: []string{"ufw", "version"}},
 	{name: "Git", version: []string{"git", "--version"}},
 }
 

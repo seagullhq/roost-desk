@@ -20,7 +20,31 @@ import (
 const maxEntries = 5000
 
 // Browser is a read-only view of the configured folders.
-type Browser struct{ roots []string }
+type Browser struct {
+	roots []string
+	// Extra lists more folders, shown under a name of their own, that depend on who
+	// is asking. Optional.
+	Extra func(*http.Request) []Root
+}
+
+// Root is a folder that can be browsed.
+type Root struct{ Name, Path string }
+
+// allowed returns the folders the request can browse.
+func (b Browser) allowed(r *http.Request) []Root {
+	var out []Root
+	for _, p := range b.roots {
+		out = append(out, Root{p, p})
+	}
+	if b.Extra != nil {
+		for _, x := range b.Extra(r) {
+			if filepath.IsAbs(x.Path) {
+				out = append(out, Root{x.Name, filepath.Clean(x.Path)})
+			}
+		}
+	}
+	return out
+}
 
 func New(list string) Browser {
 	var b Browser
@@ -51,9 +75,10 @@ var errOutside = errors.New("path outside the allowed folders")
 
 // open resolves an absolute path inside one of the roots. os.Root rejects ".." and
 // symlinks that lead outside the root.
-func (b Browser) open(p string) (f *os.File, root, clean string, err error) {
+func open(roots []Root, p string) (f *os.File, root, clean string, err error) {
 	clean = filepath.Clean(p)
-	for _, root = range b.roots {
+	for _, allowed := range roots {
+		root = allowed.Path
 		rel, err := filepath.Rel(root, clean)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
@@ -92,16 +117,16 @@ func (b Browser) List(w http.ResponseWriter, r *http.Request) {
 	out := listing{Entries: []entry{}}
 	p := r.URL.Query().Get("path")
 	if p == "" {
-		for _, root := range b.roots {
-			if info, err := os.Stat(root); err == nil && info.IsDir() {
-				out.Entries = append(out.Entries, entry{Name: root, Path: root, Type: "dir", Modified: info.ModTime()})
+		for _, root := range b.allowed(r) {
+			if info, err := os.Stat(root.Path); err == nil && info.IsDir() {
+				out.Entries = append(out.Entries, entry{Name: root.Name, Path: root.Path, Type: "dir", Modified: info.ModTime()})
 			}
 		}
 		httpx.WriteJSON(w, out)
 		return
 	}
 
-	f, root, clean, err := b.open(p)
+	f, root, clean, err := open(b.allowed(r), p)
 	if err != nil {
 		fileError(w, err)
 		return
@@ -153,7 +178,7 @@ func (b Browser) List(w http.ResponseWriter, r *http.Request) {
 
 // content always downloads as opaque bytes: a file on the server must never run as a page.
 func (b Browser) Content(w http.ResponseWriter, r *http.Request) {
-	f, _, clean, err := b.open(r.URL.Query().Get("path"))
+	f, _, clean, err := open(b.allowed(r), r.URL.Query().Get("path"))
 	if err != nil {
 		fileError(w, err)
 		return

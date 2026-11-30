@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"roost-desk/internal/engine"
 	"roost-desk/internal/httpx"
@@ -51,13 +52,24 @@ type Manager struct {
 	engine *engine.Engine
 
 	caddyDir string // configuration folder of the Caddy installed on the server
+	etcDir   string // of the configurations of nginx and Apache
+	certDir  string // certificates of certbot
+	acmeDir  string // answers to the certificate challenges
 
 	user func(*http.Request) string // who is asking, for the personal pins
 
-	mu      sync.Mutex      // guards busy and the checks made before inserting
-	busy    map[string]bool // services with a running operation
-	proxyMu sync.Mutex      // one proxy update at a time
-	jobs    sync.WaitGroup
+	mu   sync.Mutex      // guards busy and the checks made before inserting
+	busy map[string]bool // services with a running operation
+	job  job             // backup operation, guarded by mu
+
+	cronRunning map[int64]bool // cron jobs being executed, guarded by mu
+	proxyMu     sync.Mutex     // one proxy update at a time
+
+	mailMu sync.Mutex // one change of the mail configuration at a time
+	// sends a message through the mail server; tests replace it
+	sendMail  func(ctx context.Context, from, to string, message []byte) error
+	resendURL string
+	jobs      sync.WaitGroup
 }
 
 func NewManager(db *sql.DB, dir string, e *engine.Engine) (*Manager, error) {
@@ -78,7 +90,19 @@ func NewManager(db *sql.DB, dir string, e *engine.Engine) (*Manager, error) {
 	if err == nil {
 		err = migratePins(db)
 	}
-	return &Manager{db: db, dir: dir, engine: e, caddyDir: "/etc/caddy", busy: map[string]bool{}}, err
+	if err == nil {
+		err = migrateSettings(db)
+	}
+	if err == nil {
+		err = migrateSchedules(db)
+	}
+	if err == nil {
+		err = migrateCronJobs(db)
+	}
+	if err == nil {
+		err = migrateNotifications(db)
+	}
+	return &Manager{db: db, dir: dir, engine: e, caddyDir: "/etc/caddy", etcDir: "/etc", certDir: "/etc/letsencrypt/live", acmeDir: "/var/www/roost-desk-acme", sendMail: sendLocal, resendURL: "https://api.resend.com/emails", busy: map[string]bool{}, cronRunning: map[int64]bool{}}, err
 }
 
 func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
@@ -88,10 +112,26 @@ func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
 	mux.HandleFunc("DELETE /api/services/{id}/pin", a.Require(m.serveUnpin(servicePins)))
 	mux.HandleFunc("PUT /api/projects/{id}/pin", a.Require(m.servePin(projectPins)))
 	mux.HandleFunc("DELETE /api/projects/{id}/pin", a.Require(m.serveUnpin(projectPins)))
+	m.backupRoutes(mux, a)
+	m.scheduleRoutes(mux, a)
+	m.cronRoutes(mux, a)
+	m.notificationRoutes(mux, a)
+	m.mailRoutes(mux, a)
+	mux.HandleFunc("GET /api/settings/timezone", a.RequireAdmin(m.serveTimezone))
+	mux.HandleFunc("PUT /api/settings/timezone", a.RequireAdmin(m.serveSetTimezone))
+	mux.HandleFunc("POST /api/webserver", a.RequireAdmin(m.serveSwitch))
+	mux.HandleFunc("GET /api/settings/certificates", a.RequireAdmin(m.serveCertificates))
+	mux.HandleFunc("PUT /api/settings/certificates", a.RequireAdmin(m.serveSetCertificates))
+	mux.HandleFunc("GET /api/settings/upload", a.RequireAdmin(m.serveUploadLimit))
+	mux.HandleFunc("PUT /api/settings/upload", a.RequireAdmin(m.serveSetUploadLimit))
 	mux.HandleFunc("GET /api/services", a.Require(m.serveList))
 	mux.HandleFunc("POST /api/services", a.RequireAdmin(m.serveCreate))
 	mux.HandleFunc("GET /api/services/{id}", a.RequireAdmin(m.serveDetail))
 	mux.HandleFunc("PUT /api/services/{id}", a.RequireAdmin(m.serveUpdate))
+	mux.HandleFunc("GET /api/services/{id}/file", a.RequireAdmin(m.serveFile))
+	mux.HandleFunc("GET /api/services/{id}/uploads", a.RequireAdmin(m.serveUploads))
+	mux.HandleFunc("PUT /api/services/{id}/uploads", a.RequireAdmin(m.serveUpload))
+	mux.HandleFunc("DELETE /api/services/{id}/uploads", a.RequireAdmin(m.serveUpload))
 	mux.HandleFunc("POST /api/services/{id}/{action}", a.RequireAdmin(m.serveAction))
 	mux.HandleFunc("PUT /api/services/{id}/project", a.RequireAdmin(m.serveMove))
 	mux.HandleFunc("GET /api/projects", a.Require(m.serveProjects))
@@ -181,7 +221,7 @@ func (m *Manager) containers(ctx context.Context, bin string) map[string][]conta
 // mainContainer is the Compose service the panel's service is named after: "app"
 // in the generated files, the one receiving the domain in a user's file.
 func mainContainer(spec serviceSpec) string {
-	if spec.Type == "compose" {
+	if ownCompose(spec) {
 		return spec.Expose // empty without a domain: none is the main one
 	}
 	return "app"
@@ -238,7 +278,7 @@ func (m *Manager) serveList(w http.ResponseWriter, r *http.Request) {
 	for _, s := range all {
 		v := m.view(s, containers[s.ID])
 		v.Pinned = pins[s.ID]
-		v.Compose = "" // only in the details
+		v.Compose, v.Env, v.Content = "", "", "" // only in the details
 		out = append(out, v)
 	}
 	httpx.WriteJSON(w, out)
@@ -278,14 +318,162 @@ func (m *Manager) serveDetail(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, out)
 }
 
+// repoComposeMark names the file with the path of the deployed Compose file of a repository.
+const repoComposeMark = "repo-compose"
+
+// clone replaces the source of a Git service, only if the new one has the file to build.
+func (m *Manager) clone(ctx context.Context, out io.Writer, dir string, spec serviceSpec) error {
+	source, next := filepath.Join(dir, "source"), filepath.Join(dir, "source.next")
+	if err := os.RemoveAll(next); err != nil {
+		return err
+	}
+	defer os.RemoveAll(next)
+	if err := m.engine.Run(ctx, out, "git", "clone", "--depth", "1", "--branch", spec.Branch, "--", spec.Repo, next); err != nil {
+		return fmt.Errorf("git clone: %w", err)
+	}
+	file := spec.File
+	if file == "" {
+		file = "Dockerfile" // stored by an earlier version
+	}
+	// os.Root refuses symlinks that lead outside the repository
+	root, err := os.OpenRoot(next)
+	if err != nil {
+		return err
+	}
+	info, err := root.Stat(file)
+	if err == nil && info.Mode().IsRegular() && spec.Content != "" {
+		fmt.Fprintf(out, "using the version of %s edited in the panel\n", file)
+		// removed first: a symlink is replaced, not followed
+		if err = errors.Join(root.Remove(file), root.WriteFile(file, []byte(spec.Content), 0o600)); err != nil {
+			root.Close()
+			return fmt.Errorf("write %q: %w", file, err)
+		}
+	}
+	root.Close() // before the rename: Windows can't move an open folder
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("the repository has no file %q", file)
+	}
+	if err := os.RemoveAll(source); err != nil {
+		return err
+	}
+	return os.Rename(next, source)
+}
+
+// writeRepoEnv puts the variables in the .env next to the Compose file of a
+// repository, replacing the one of the repository. Without variables that one stays.
+func writeRepoEnv(source string, spec serviceSpec) error {
+	if spec.Env == "" {
+		return nil
+	}
+	// os.Root: a symlink of the repository must not lead the write outside of it
+	root, err := os.OpenRoot(source)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	name := filepath.Join(filepath.Dir(spec.File), ".env")
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return root.WriteFile(name, []byte(spec.Env), 0o600)
+}
+
+// serveFile returns the file a Git service is built from, as deployed.
+func (m *Manager) serveFile(w http.ResponseWriter, r *http.Request) {
+	s, ok, err := m.get(r.PathValue("id"))
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if !ok || s.Spec.Type != "git" {
+		http.Error(w, "service not found", http.StatusNotFound)
+		return
+	}
+	file := s.Spec.File
+	if file == "" {
+		file = "Dockerfile" // stored by an earlier version
+	}
+	content, err := readRepoFile(filepath.Join(m.dir, s.ID, "source"), file)
+	if err != nil {
+		http.Error(w, "the file is not available: deploy the service first", http.StatusNotFound)
+		return
+	}
+	httpx.WriteJSON(w, map[string]string{"path": file, "content": content})
+}
+
+// readRepoFile reads a text file of a repository, without leaving its folder.
+func readRepoFile(source, name string) (string, error) {
+	root, err := os.OpenRoot(source)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	// checked before opening: a named pipe would block
+	info, err := root.Stat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxFile {
+		return "", errors.New("not a file of at most 64 KB")
+	}
+	b, err := root.ReadFile(name)
+	if err == nil && !utf8.Valid(b) {
+		err = errors.New("not a text file")
+	}
+	return string(b), err
+}
+
 // compose runs a Compose command on the files of a service.
 func (m *Manager) compose(ctx context.Context, out io.Writer, bin, id string, args ...string) error {
+	return m.engine.Run(ctx, out, bin, m.composeArgs(id, args...)...)
+}
+
+// composeArgs are the arguments of the engine for a Compose command on a service.
+func (m *Manager) composeArgs(id string, args ...string) []string {
 	dir := filepath.Join(m.dir, id)
-	base := []string{"compose", "-p", "rd-" + id, "-f", filepath.Join(dir, "compose.yaml")}
+	file := filepath.Join(dir, "compose.yaml")
+	// the Compose file of a repository stays there: its relative paths start from its folder
+	if b, err := os.ReadFile(filepath.Join(dir, repoComposeMark)); err == nil {
+		file = filepath.Join(dir, "source", string(b))
+	}
+	base := []string{"compose", "-p", "rd-" + id, "-f", file}
 	if override := filepath.Join(dir, "compose.override.yaml"); fileExists(override) {
 		base = append(base, "-f", override)
 	}
-	return m.engine.Run(ctx, out, bin, append(base, args...)...)
+	return append(base, args...)
+}
+
+// ShellCommand is the command of an interactive shell inside a running container of a
+// service: the main one if no name is given.
+func (m *Manager) ShellCommand(ctx context.Context, id, name string) (string, []string, error) {
+	s, ok, err := m.get(id)
+	if err != nil {
+		return "", nil, err
+	}
+	if !ok {
+		return "", nil, errors.New("service not found")
+	}
+	bin := m.engine.Detect(ctx)
+	if bin == "" {
+		return "", nil, errors.New("no container engine available")
+	}
+	if name == "" {
+		name = m.target(ctx, bin, s)
+	}
+	if !composeName.MatchString(name) {
+		return "", nil, errors.New("choose the sub-service to connect to")
+	}
+	if !slices.ContainsFunc(m.containers(ctx, bin)[id], func(c container) bool { return c.Name == name && c.State == "running" }) {
+		return "", nil, fmt.Errorf("%s is not running", name)
+	}
+	return bin, m.composeArgs(id, "exec", name, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"), nil
+}
+
+func removeIfExists(p string) error {
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func fileExists(p string) bool {
@@ -326,8 +514,8 @@ func (m *Manager) assignPort(s *service) error {
 // deploy writes the files of a service and starts it.
 func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s service) error {
 	dir := filepath.Join(m.dir, s.ID)
-	if !m.engine.HasCaddy(ctx) {
-		return errors.New("Caddy is not installed: install it from Server Settings")
+	if m.engine.Proxy(ctx) == "" {
+		return errors.New("a web server is required: install Caddy, nginx or Apache from Server Settings")
 	}
 	if err := m.assignPort(&s); err != nil {
 		return err
@@ -344,8 +532,8 @@ func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s servi
 	if _, err := m.db.Exec(`UPDATE services SET secrets = ? WHERE id = ?`, string(secrets), s.ID); err != nil {
 		return err
 	}
-	// an edit may no longer need the override
-	if err := os.Remove(filepath.Join(dir, "compose.override.yaml")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// an edit may no longer need the override or the variables
+	if err := errors.Join(removeIfExists(filepath.Join(dir, "compose.override.yaml")), removeIfExists(filepath.Join(dir, ".env"))); err != nil {
 		return err
 	}
 	for name, content := range files {
@@ -354,15 +542,20 @@ func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s servi
 		}
 	}
 	if s.Spec.Type == "git" {
-		source := filepath.Join(dir, "source")
-		if err := os.RemoveAll(source); err != nil {
+		if err := m.clone(ctx, out, dir, s.Spec); err != nil {
 			return err
 		}
-		if err := m.engine.Run(ctx, out, "git", "clone", "--depth", "1", "--branch", s.Spec.Branch, "--", s.Spec.Repo, source); err != nil {
-			return fmt.Errorf("git clone: %w", err)
-		}
-		if !fileExists(filepath.Join(source, "Dockerfile")) {
-			return errors.New("the repository has no Dockerfile in its root")
+		mark := filepath.Join(dir, repoComposeMark)
+		if ownCompose(s.Spec) {
+			if err := errors.Join(m.copyUploads(s), writeRepoEnv(filepath.Join(dir, "source"), s.Spec)); err != nil {
+				return err
+			}
+			// a file generated by an earlier Dockerfile build is no longer used
+			if err := errors.Join(os.WriteFile(mark, []byte(s.Spec.File), 0o600), removeIfExists(filepath.Join(dir, "compose.yaml"))); err != nil {
+				return err
+			}
+		} else if err := removeIfExists(mark); err != nil {
+			return err
 		}
 	}
 	if err := m.ensureNetwork(ctx, out, bin); err != nil {
@@ -383,7 +576,7 @@ func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s servi
 
 // start runs an operation in the background, one at a time per service.
 // The caller holds m.mu and has checked that the service is not busy.
-func (m *Manager) start(id string, op func(ctx context.Context, out io.Writer) error) {
+func (m *Manager) start(id, action string, op func(ctx context.Context, out io.Writer) error) {
 	m.busy[id] = true
 	m.jobs.Add(1)
 	go func() {
@@ -395,11 +588,15 @@ func (m *Manager) start(id string, op func(ctx context.Context, out io.Writer) e
 			defer f.Close()
 			out = f
 		}
-		failed := ""
-		if err := op(ctx, out); err != nil {
+		failed, link := "", "/services/"+id
+		err := op(ctx, out)
+		if err != nil {
 			failed = err.Error()
 			fmt.Fprintln(out, "error:", err)
+		} else if action == "delete" {
+			link = "/services"
 		}
+		m.notify(strings.ToUpper(action[:1])+action[1:]+" of "+id, link, err)
 		// no-op if the operation deleted the service
 		if _, err := m.db.Exec(`UPDATE services SET failed = ? WHERE id = ?`, failed, id); err != nil {
 			log.Println("services:", err)
@@ -412,7 +609,7 @@ func (m *Manager) start(id string, op func(ctx context.Context, out io.Writer) e
 
 func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 	var body serviceSpec
-	if !httpx.ReadJSONLimit(w, r, &body, 128*1024) {
+	if !httpx.ReadJSONLimit(w, r, &body, 256*1024) {
 		return
 	}
 	spec, err := body.normalize()
@@ -432,8 +629,8 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !m.engine.HasCaddy(r.Context()) {
-		http.Error(w, "Caddy is not installed: it is required to create services", http.StatusServiceUnavailable)
+	if m.engine.Proxy(r.Context()) == "" {
+		http.Error(w, "a web server is required: install Caddy, nginx or Apache from Server Settings", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -442,6 +639,11 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 	all, err := m.list()
 	if err != nil {
 		internalError(w, err)
+		return
+	}
+	// a restore may be bringing back a service with this name
+	if m.busy[spec.Name] {
+		http.Error(w, "another operation is running on this service", http.StatusConflict)
 		return
 	}
 	s := service{ID: spec.Name, Spec: spec, Secrets: map[string]string{}}
@@ -476,7 +678,7 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	m.start(s.ID, func(ctx context.Context, out io.Writer) error { return m.deploy(ctx, out, name, s) })
+	m.start(s.ID, "deploy", func(ctx context.Context, out io.Writer) error { return m.deploy(ctx, out, name, s) })
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
@@ -488,7 +690,7 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 // is ignored: it changes without deploying (serveMove).
 func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 	var body serviceSpec
-	if !httpx.ReadJSONLimit(w, r, &body, 128*1024) {
+	if !httpx.ReadJSONLimit(w, r, &body, 256*1024) {
 		return
 	}
 	spec, err := body.normalize()
@@ -503,8 +705,8 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	name := m.engine.Detect(r.Context())
-	if name == "" || !m.engine.HasCaddy(r.Context()) {
-		http.Error(w, "a container engine and Caddy are required", http.StatusServiceUnavailable)
+	if name == "" || m.engine.Proxy(r.Context()) == "" {
+		http.Error(w, "a container engine and a web server are required", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -549,7 +751,7 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Spec = spec
-	m.start(id, func(ctx context.Context, out io.Writer) error {
+	m.start(id, "deploy", func(ctx context.Context, out io.Writer) error {
 		err := m.deploy(ctx, out, name, s)
 		// a removed domain must lose its route even if the deploy failed
 		if old.Domain != "" && spec.Domain == "" {
@@ -595,7 +797,7 @@ func (m *Manager) serveAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "another operation is running on this service", http.StatusConflict)
 		return
 	}
-	m.start(s.ID, func(ctx context.Context, out io.Writer) error {
+	m.start(s.ID, action, func(ctx context.Context, out io.Writer) error {
 		switch action {
 		case "deploy":
 			return m.deploy(ctx, out, name, s)
@@ -611,7 +813,7 @@ func (m *Manager) serveAction(w http.ResponseWriter, r *http.Request) {
 func (m *Manager) remove(ctx context.Context, out io.Writer, bin string, s service) error {
 	dir := filepath.Join(m.dir, s.ID)
 	// without a Compose file nothing was ever started
-	if fileExists(filepath.Join(dir, "compose.yaml")) {
+	if fileExists(filepath.Join(dir, "compose.yaml")) || fileExists(filepath.Join(dir, repoComposeMark)) {
 		if err := m.compose(ctx, out, bin, s.ID, "down", "--volumes"); err != nil {
 			// an unusable Compose file must not make the service impossible to delete
 			var left bytes.Buffer

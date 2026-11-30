@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -9,15 +10,19 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"roost-desk/internal/auth"
 	"roost-desk/internal/engine"
 	"roost-desk/internal/files"
+	"roost-desk/internal/firewall"
 	"roost-desk/internal/httpx"
 	"roost-desk/internal/logs"
 	"roost-desk/internal/metrics"
+	"roost-desk/internal/panel"
 	"roost-desk/internal/services"
 	"roost-desk/internal/static"
+	"roost-desk/internal/terminal"
 	"roost-desk/web"
 )
 
@@ -59,9 +64,37 @@ func main() {
 		log.Fatal("database: ", err)
 	}
 
+	// volumes hold the data and passwords of the services: administrators only
+	browser.Extra = func(r *http.Request) []files.Root {
+		if !a.IsAdmin(r) {
+			return nil
+		}
+		var out []files.Root
+		for _, v := range manager.Volumes(r.Context()) {
+			out = append(out, files.Root{Name: v.Service + " / " + v.Name, Path: v.Path})
+		}
+		return out
+	}
+
 	a.Routes(http.DefaultServeMux)
 	containers.Routes(http.DefaultServeMux, a)
 	manager.Routes(http.DefaultServeMux, a)
+	walls := firewall.New(containers)
+	walls.Routes(http.DefaultServeMux, a)
+	server := &http.Server{
+		Handler: httpx.Secure(http.DefaultServeMux),
+		// slow clients can't hold connections open
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	// ROOST_PORT wins over the saved port: a way back if that one can't be used
+	port, err := panel.New(db.DB(), os.Getenv("ROOST_PORT"), server, walls)
+	if err != nil {
+		log.Fatal("port: ", err)
+	}
+	walls.Panel, port.SSH = port.Ports, walls.SSHPorts
+	port.Routes(http.DefaultServeMux, a)
+	terminal.New(a, manager.ShellCommand).Routes(http.DefaultServeMux)
 	http.HandleFunc("GET /api/monitoring", a.Require(history.Serve))
 	// the journal can hold sensitive data: administrators only
 	http.HandleFunc("GET /api/logs", a.RequireAdmin(logs.Serve))
@@ -78,16 +111,11 @@ func main() {
 		log.Println("web app not embedded: reading web/dist from the working directory (release builds use -tags embed)")
 	}
 	http.Handle("/", static.Handler(web.Dist()))
-	addr := ":8080"
-	log.Println("listening on", addr)
-	server := &http.Server{
-		Addr:    addr,
-		Handler: httpx.Secure(http.DefaultServeMux),
-		// slow clients can't hold connections open
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+	go manager.RunSchedules(context.Background())
+	if err := port.Start(); err != nil {
+		log.Fatal(err)
 	}
-	log.Fatal(server.ListenAndServe())
+	select {} // served in the background
 }
 
 // absolute resolves a path against the working directory, for display.

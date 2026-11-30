@@ -18,6 +18,6 @@ On the server, put variables in `/etc/roost-desk.env` and restart the service.
 
 | Port | Use |
 |---|---|
-| 8080 | The panel (HTTP) |
+| 8080 | The panel (HTTP); changeable in Server Settings or with `ROOST_PORT` |
 | 80, 443 | Caddy, for services with a domain |
 | 20000–29999 | Loopback only, between Caddy and the containers |

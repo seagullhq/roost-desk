@@ -3,6 +3,10 @@ import { formatUptime, type Monitoring } from '@/features/monitoring/monitoring'
 import { useSession } from '@/lib/auth'
 import { useApi } from '@/lib/use-api'
 import { Card } from '@/components/ui/card'
+import { UploadLimit } from './upload-limit'
+import { Timezone } from './timezone'
+import { Certificates } from './certificates'
+import { PanelPort } from './panel-port'
 
 type Settings = { hostname: string; os: string; arch: string; dataDir: string; fileRoots: string[]; breachCheck: boolean }
 
@@ -11,7 +15,7 @@ export function General() {
   return (
     <>
       <Resources />
-      {admin ? <Installation /> : <p className="text-xs text-slate-600">Details of the installation are visible to administrators.</p>}
+      {admin ? <><PanelPort /><Timezone /><Certificates /><UploadLimit /><Installation /></> : <p className="text-xs text-slate-600">Details of the installation are visible to administrators.</p>}
     </>
   )
 }

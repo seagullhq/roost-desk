@@ -22,7 +22,8 @@ export default defineConfig({
   // "@/..." imports, also declared in tsconfig.app.json
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
-    proxy: { '/api': 'http://localhost:8080' },
+    // ws: the terminal uses a WebSocket
+    proxy: { '/api': { target: 'http://localhost:8080', ws: true } },
   },
   test: {
     environment: 'jsdom',
