@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -72,9 +71,19 @@ func checkComposeModel(model []byte, source string) error {
 
 // checkRepoCompose resolves the Compose file of a repository and checks it before it runs.
 func (m *Manager) checkRepoCompose(ctx context.Context, bin, source, file string) error {
-	var model bytes.Buffer
-	if err := m.engine.Run(ctx, &model, bin, "compose", "-f", filepath.Join(source, file), "config", "--format", "json"); err != nil {
-		return errors.Join(fmt.Errorf("the repository's Compose file is not valid"), err)
+	var out bytes.Buffer
+	if err := m.engine.Run(ctx, &out, bin, "compose", "-f", filepath.Join(source, file), "config", "--format", "json"); err != nil {
+		return fmt.Errorf("the repository's Compose file is not valid: %s: %w", bytes.TrimSpace(out.Bytes()), err)
 	}
-	return checkComposeModel(model.Bytes(), source)
+	return checkComposeModel(skipWarnings(out.Bytes()), source)
+}
+
+// skipWarnings drops the lines Compose writes to stderr before the JSON model.
+func skipWarnings(out []byte) []byte {
+	for rest := out; len(rest) > 0; _, rest, _ = bytes.Cut(rest, []byte("\n")) {
+		if rest[0] == '{' {
+			return rest
+		}
+	}
+	return out
 }
