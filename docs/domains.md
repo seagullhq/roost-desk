@@ -22,7 +22,9 @@ Let's Encrypt cannot reach a private address, so a local VM never gets a public 
 2. Create a service with a domain, for example a **Docker image** service with image `nginx` and port `80`.
 3. Wait until the deploy ends and the service is running.
 
-Domains must be lowercase.
+The panel stores domains in lowercase. Each service has at most one domain, and wildcards (`*.example.com`) are not supported.
+
+If the panel enables the firewall, it opens ports 80 and 443. If the firewall was already enabled by other means, or a rule closed those ports, open them before testing.
 
 ## 1. Routing only
 
@@ -36,7 +38,7 @@ app.192.168.1.50.sslip.io
 curl -i http://app.192.168.1.50.sslip.io
 ```
 
-Expected: the answer of your service. A notification saying that the certificate email is missing is normal for nginx and Apache.
+Expected: the answer of your service. A notification saying that the certificate email is missing is normal for nginx and Apache. Traefik only writes that warning to the output of the operation.
 
 If the name does not resolve, your router or DNS resolver may block public names pointing to private addresses. Send the name by hand:
 
@@ -75,10 +77,15 @@ Requirements:
 - A domain whose DNS record points to the server, or `app.203.0.113.10.sslip.io`
 - No proxy in front of the server (for example the Cloudflare proxy) during the first test
 
-Check the DNS before creating the service. A request that fails counts against the [rate limits](https://letsencrypt.org/docs/rate-limits/).
+Check the DNS before creating the service. Requests count against the [rate limits](https://letsencrypt.org/docs/rate-limits/), for example (as of December 2026):
+
+- 5 failed validations per domain and account in an hour
+- 5 certificates for the same set of domains in 7 days
+- 50 certificates per registered domain in 7 days
 
 ```sh
-dig +short app.example.com        # must print the address of the server
+dig +short A app.example.com      # must print the IPv4 address of the server
+dig +short AAAA app.example.com   # empty, or the IPv6 address of the server
 ```
 
 `sslip.io` is shared by many people, so its limits may be reached by others. Use your own domain if requests are refused for that reason.
@@ -119,7 +126,9 @@ Between the deletion and the redeploy the web server configuration still names t
 
 ### Check the result
 
-For nginx, Apache and Traefik, first set the **Certificate email** in **Server Settings**, **General**.
+For nginx, Apache and Traefik, first set the **Certificate email** in **Server Settings**, **General**. Caddy does not use this setting: the panel does not pass the email to it.
+
+Caddy retries a failed request by itself. For nginx and Apache the panel asks certbot again at the next deploy, or when the email is saved.
 
 ```sh
 curl -i https://app.example.com
@@ -127,6 +136,10 @@ curl -i http://app.example.com
 echo | openssl s_client -connect app.example.com:443 -servername app.example.com 2>/dev/null \
   | openssl x509 -noout -issuer -subject -dates
 ```
+
+The last command shows the certificate that is actually served. To skip DNS and any proxy in front of the server, run it on the server with `-connect 127.0.0.1:443`.
+
+Do not expect a validity of 90 days: Let's Encrypt [shortens it](https://letsencrypt.org/2025/12/02/from-90-to-45) to 64 days on 10 February 2027 and to 45 days on 16 February 2028.
 
 Expected:
 
@@ -156,3 +169,4 @@ sudo certbot renew --dry-run
 | 502 or 503 | Service running, and its port is the one the application listens on |
 | No certificate | DNS points to this server, port 80 reachable, certificate email set; also check for an `AAAA` record pointing elsewhere |
 | Rate limit error | Wait, and use staging meanwhile |
+| With Caddy, no domain change is applied anymore | Known issue: a domain that Caddy rejects is saved anyway and blocks later updates. Fix or remove that domain |
