@@ -1,73 +1,43 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'wouter'
-import { useApp } from '../lib/app-context'
 import { ArrowLeft } from 'lucide-react'
-import { certificates, type Deploy, type Resource, type SourceType } from '../lib/roost-desk-data'
-import { Badge } from '../components/ui/badge'
-import { Button } from '../components/ui/button'
-import { DeployHistory } from '../components/resources/deploy-history'
-import { sourceLabel, statusLabel, type ResourceAction } from '../components/resources/resource-row'
+import { useApp } from '@/lib/app-context'
+import { useSession } from '@/lib/auth'
+import { useApi } from '@/lib/use-api'
+import type { Resource } from '@/types/resource'
+import type { ServiceDetail } from '@/features/services/api'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { inputClass } from '@/components/ui/field'
+import { Shell } from '@/features/terminal/shell'
+import { Uploads } from '@/features/services/uploads'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { hasFiles, serviceFilesHref } from '@/features/services/has-files'
+import { sourceLabel, statusLabel, statusTone } from '@/features/services/resource-row'
 
-type Tab = 'overview' | 'deploy' | 'log' | 'domains' | 'settings'
-const tabName: Record<Tab, string> = { overview: 'Overview', deploy: 'Deploy', log: 'Logs', domains: 'Domains', settings: 'Settings' }
-
-type Props = {
-  resource: Resource
-  deploys: Deploy[]
-  onBack: () => void
-  onDeploy: () => void
-  onRollback: (d: Deploy) => void
-  onAction: (a: ResourceAction) => void
-}
+const card = 'rounded-lg border border-slate-200 bg-white p-4 text-sm'
 
 export default function Service({ params }: { params: { id: string } }) {
-  const { resources, deploys, run, requestDeploy, requestRollback } = useApp()
-  const [, navigate] = useLocation()
+  const { resources, loading } = useApp()
   const r = resources.find(x => x.id === params.id)
-  if (!r) return <p className="text-slate-500">Service not found. <Link href="/services" className="text-indigo-600 underline">Back to list</Link></p>
-
-  return (
-    <ServiceDetail
-      key={r.id}
-      resource={r}
-      deploys={deploys[r.id] ?? []}
-      onBack={() => navigate('/services')}
-      onDeploy={() => requestDeploy(r)}
-      onRollback={d => requestRollback(r, d)}
-      onAction={a => run(r, a)}
-    />
-  )
+  if (!r) {
+    if (loading) return <p role="status" className="text-slate-500">Loading…</p>
+    return <p className="text-slate-500">Service not found. <Link href="/services" className="text-indigo-600 underline">Back to list</Link></p>
+  }
+  return <Detail key={r.id} resource={r} />
 }
 
-// dedicated service page: header, breadcrumb, tabs (APG tabs with arrows, Home, End)
-function ServiceDetail({ resource: r, deploys, onBack, onDeploy, onRollback, onAction }: Props) {
-  const source: SourceType = r.sourceType ?? (r.kind === 'app' ? 'git' : 'image')
-  const isDeployable = r.kind === 'app' && (source === 'git' || source === 'image')
-  const tabs: Tab[] = isDeployable
-    ? ['overview', 'deploy', 'log', 'domains', 'settings']
-    : r.kind === 'app' ? ['overview', 'log', 'domains', 'settings'] : ['overview', 'log', 'settings']
-  const [tab, setTab] = useState<Tab>('overview')
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const live = deploys.find(d => d.status === 'live') ?? deploys[0]
-  const cert = certificates.find(c => c.domain === r.domain)
-
-  const onKey = (e: KeyboardEvent) => {
-    const i = tabs.indexOf(tab)
-    let next = i
-    if (e.key === 'ArrowRight') next = (i + 1) % tabs.length
-    else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length
-    else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = tabs.length - 1
-    else return
-    e.preventDefault()
-    setTab(tabs[next])
-    refs.current[tabs[next]]?.focus()
-  }
+function Detail({ resource: r }: { resource: Resource }) {
+  const { run, remove, requestDeploy } = useApp()
+  const [, navigate] = useLocation()
+  const admin = useSession()?.role === 'admin'
+  const [deleting, setDeleting] = useState(false)
+  const busy = r.status === 'building'
 
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-slate-500">
-        <Button variant="ghost" size="md" className="px-2 text-sm" onClick={onBack}>
+        <Button variant="ghost" size="md" className="px-2 text-sm" onClick={() => navigate('/services')}>
           <ArrowLeft size={14} aria-hidden="true" /> Services
         </Button>
         <span aria-hidden="true">/</span>
@@ -78,75 +48,106 @@ function ServiceDetail({ resource: r, deploys, onBack, onDeploy, onRollback, onA
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{r.name}</h1>
-            <Badge tone={r.status === 'stopped' ? 'neutral' : r.status === 'building' ? 'warning' : 'success'}>{statusLabel[r.status]}</Badge>
-            <Badge tone="neutral">{sourceLabel[source]}</Badge>
+            <Badge tone={statusTone[r.status]}>{statusLabel[r.status]}</Badge>
+            {r.sourceType && <Badge tone="neutral">{sourceLabel[r.sourceType]}</Badge>}
           </div>
-          <p className="mt-1 text-sm text-slate-500">{r.domain} · {r.source}</p>
+          <p className="mt-1 text-sm break-all text-slate-500">{r.domain} · {r.source}</p>
         </div>
-        {isDeployable && (
-          <Button variant="primary" size="md" className="px-4" onClick={onDeploy} aria-label={`Deploy ${r.name}`}>Deploy</Button>
+        {admin && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" size="md" disabled={busy} onClick={() => requestDeploy(r)}>Redeploy</Button>
+            <Button variant="outline" size="md" disabled={busy} onClick={() => navigate(`/services/${r.id}/edit`)}>Edit</Button>
+            {hasFiles(r) && <Button variant="outline" size="md" onClick={() => navigate(serviceFilesHref(r))}>Files</Button>}
+            {r.status === 'running'
+              ? <Button variant="outline" size="md" onClick={() => run(r, 'stop')}>Stop</Button>
+              : <Button variant="outline" size="md" disabled={busy} onClick={() => run(r, 'start')}>Start</Button>}
+            <Button variant="outline" size="md" disabled={busy} onClick={() => run(r, 'restart')}>Restart</Button>
+            <Button variant="outline" size="md" disabled={busy} className="text-red-700" onClick={() => setDeleting(true)}>Delete</Button>
+          </div>
         )}
       </header>
 
-      <div role="tablist" aria-label="Service sections" onKeyDown={onKey} className="flex gap-1 overflow-x-auto border-b border-slate-200">
-        {tabs.map(t => (
-          <button
-            key={t}
-            ref={el => { refs.current[t] = el }}
-            id={`tab-${t}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === t}
-            aria-controls={`panel-${t}`}
-            tabIndex={tab === t ? 0 : -1}
-            onClick={() => setTab(t)}
-            className={`min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium md:min-h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${tab === t ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
-          >
-            {tabName[t]}
-          </button>
-        ))}
-      </div>
+      {admin
+        ? <Info id={r.id} busy={busy} />
+        : <p className={`${card} text-slate-600`}>Configuration, logs and actions are visible to administrators only.</p>}
 
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} className="rounded-lg focus:outline-none focus-visible:outline-2 focus-visible:outline-indigo-600">
-        {tab === 'overview' && (
-          <dl className="grid gap-x-8 gap-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2">
-            <div><dt className="text-slate-500">Source</dt><dd className="text-slate-900">{sourceLabel[source]} · {r.source}</dd></div>
-            <div><dt className="text-slate-500">Domain</dt><dd className="text-slate-900">{r.domain}</dd></div>
-            <div><dt className="text-slate-500">Port</dt><dd className="tabular-nums text-slate-900">{r.port}</dd></div>
-            <div><dt className="text-slate-500">Resources</dt><dd className="tabular-nums text-slate-900">{r.ram} · CPU {r.cpu}</dd></div>
-            {source === 'template' && (
-              <div><dt className="text-slate-500">Updates</dt><dd><Badge tone="warning">Update available</Badge></dd></div>
-            )}
-            {live && isDeployable && (
-              <div><dt className="text-slate-500">Last deploy</dt><dd className="text-slate-900"><code className="font-mono">{live.commit}</code> · {live.branch} · {live.ago}</dd></div>
-            )}
-          </dl>
-        )}
-        {tab === 'deploy' && (
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2">
-            <DeployHistory deploys={deploys} onRollback={onRollback} />
-          </div>
-        )}
-        {tab === 'log' && (
-          <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">Build and runtime logs are not wired up in this demo yet.</p>
-        )}
-        {tab === 'domains' && (
-          <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
-            <p className="font-medium text-slate-900">{r.domain}</p>
-            <p className="mt-1 text-slate-600">
-              {cert ? `Valid certificate · expires in ${cert.days} days` : 'No certificate registered'}
-            </p>
-          </div>
-        )}
-        {tab === 'settings' && (
-          <div className="flex flex-wrap gap-2 rounded-lg border border-slate-200 bg-white p-4">
-            {r.status === 'stopped'
-              ? <Button variant="outline" size="md" onClick={() => onAction('start')}>Start</Button>
-              : <Button variant="outline" size="md" onClick={() => onAction('stop')}>Stop</Button>}
-            <Button variant="outline" size="md" onClick={() => onAction('restart')}>Restart</Button>
-          </div>
-        )}
-      </div>
+      {/* outside Info: a failed refresh of the details must not close the shell */}
+      {admin && <Shell service={r} />}
+
+      <ConfirmDialog
+        open={deleting}
+        title={`Delete ${r.name}?`}
+        description="The containers and their volumes are removed: all the data of this service is lost. This can't be undone."
+        confirmLabel="Delete service and data"
+        onCancel={() => setDeleting(false)}
+        onConfirm={() => {
+          setDeleting(false)
+          remove(r).then(ok => { if (ok) navigate('/services') })
+        }}
+      />
     </div>
+  )
+}
+
+function Info({ id, busy }: { id: string; busy: boolean }) {
+  const { data, error } = useApi<ServiceDetail>(`/api/services/${encodeURIComponent(id)}`, 3000)
+  if (error) return <p role="alert" className="text-xs text-red-700">{error}</p>
+  if (!data) return <p role="status" className="text-xs text-slate-500">Loading…</p>
+  const secrets = Object.entries(data.secrets ?? {})
+
+  return (
+    <>
+      {data.error && <p role="alert" className={`${card} border-red-300 text-red-700`}>Last operation failed: {data.error}</p>}
+      <dl className={`${card} grid gap-x-8 gap-y-3 sm:grid-cols-2`}>
+        <Value label="Name for other containers">{data.host}</Value>
+        <Value label="Port in the container">{data.port || '—'}</Value>
+        {data.canChooseMain && <MainChoice resource={data} />}
+        <Value label="Category">{data.project || 'Uncategorized'}</Value>
+        <Value label="Address">
+          {data.domain ? <a href={`https://${data.domain}`} target="_blank" rel="noreferrer" className="text-indigo-700 underline">{data.domain}</a> : 'Internal only'}
+        </Value>
+      </dl>
+      {secrets.length > 0 && (
+        <details className={card}>
+          <summary className="cursor-pointer font-medium text-slate-700">Passwords</summary>
+          <dl className="mt-2 grid gap-2">
+            {secrets.map(([name, value]) => <Value key={name} label={name}><code className="break-all">{value}</code></Value>)}
+          </dl>
+        </details>
+      )}
+      {(data.type === 'compose' || (data.type === 'git' && data.build === 'compose')) && <Uploads id={id} busy={busy} />}
+      {data.compose && <Output title="Compose file" text={data.compose} />}
+      <Output title="Last operation" text={data.deployLog || 'No output.'} />
+      <Output title="Container logs" text={data.logs || 'Available while the service is running.'} />
+    </>
+  )
+}
+
+// the row of the service stands for this container; the others are its sub-services
+function MainChoice({ resource: s }: { resource: ServiceDetail }) {
+  const { resources, setMain } = useApp()
+  const r = resources.find(x => x.id === s.id)
+  const names = [...new Set([s.main, ...(s.containers ?? []).map(c => c.name), s.mainChosen].filter((n): n is string => Boolean(n)))].sort()
+  const automatic = s.mainChosen ? 'Automatic' : `Automatic: ${s.main || 'none recognised'}`
+  return (
+    <Value label="Main service">
+      <select aria-label="Main service" className={`${inputClass} max-w-xs`} value={s.mainChosen ?? ''} disabled={!r || names.length === 0} onChange={e => setMain(r!, e.target.value)}>
+        <option value="">{names.length === 0 ? 'Available after the first deploy' : automatic}</option>
+        {names.map(n => <option key={n}>{n}</option>)}
+      </select>
+    </Value>
+  )
+}
+
+function Value({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="min-w-0"><dt className="text-slate-500">{label}</dt><dd className="break-all text-slate-900">{children}</dd></div>
+}
+
+function Output({ title, text }: { title: string; text: string }) {
+  return (
+    <section aria-label={title} className={card}>
+      <h2 className="mb-2 font-medium text-slate-700">{title}</h2>
+      <pre tabIndex={0} className="scroll-thin max-h-72 overflow-auto rounded bg-slate-50 p-2 text-xs text-slate-900">{text}</pre>
+    </section>
   )
 }

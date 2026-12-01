@@ -8,8 +8,8 @@ The goal is one panel for both worlds: classic hosting management (sites, domain
 
 Speed, low weight and performance are the main focus of the project. A control panel should leave the server's resources to the apps it manages.
 
-- **No server dependencies:** a single Go binary built on the standard library.
-- **Small payload:** about 60 KB for the whole web app with Brotli.
+- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Few direct third-party modules: SQLite, PostgreSQL and MariaDB/MySQL drivers (all pure Go), WebSocket and pseudo-terminal for the terminal, and `golang.org/x`.
+- **Small payload:** with Brotli, about 112 KB to open the panel and 427 KB for the whole web app; the code editor and the terminal load only when used.
 - **No runtime compression cost:** assets are compressed at build time (Brotli q11, gzip q9).
 - **Aggressive caching:** hashed assets are served as immutable.
 - **Lean UI runtime:** [`@tanstack/redact`](https://www.npmjs.com/package/@tanstack/redact) and few dependencies.
@@ -18,38 +18,43 @@ New features and dependencies have to justify their cost.
 
 ## Status
 
-Early stage. The UI runs on **demo data**: nothing is executed on a real server yet. The Go binary only serves the web app.
+Early stage. Users, services, the file browser, monitoring and logs work on the real server (system features are Linux only). The **Domains & SSL** editor still shows a preview that is not applied.
 
 | Area | Inspiration | State |
 |---|---|---|
-| Domains and SSL, with a form and a live Caddyfile editor | Plesk | UI only, changes are not sent to Caddy |
+| Domains and SSL, with a form and a live Caddyfile editor | Plesk | Preview, nothing is sent to Caddy |
 | Sites: service, static, PHP | Plesk | UI only |
-| Services, environments, deploy history, rollback | Coolify, Dokploy | UI only, simulated |
+| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through Caddy, nginx or Apache on the server ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
+| Deploy history and rollback | Coolify, Dokploy | Not implemented |
 | Command palette and keyboard shortcuts | | Working |
-| Databases | | Listed with demo data |
-| Files, backups, monitoring, server settings | | Not implemented |
+| Databases | | Database and cache services, created from templates |
+| Database manager ([details](docs/usage.md#database-manager)) | phpMyAdmin, Prisma Studio | Tables, rows and SQL for PostgreSQL, MariaDB and MySQL |
+| First setup, login, users and roles ([details](docs/usage.md#first-setup-and-users)) | | Working |
+| File browser ([details](docs/usage.md#file-browser)) | Plesk | Browse, code editor, upload, trash |
+| Monitoring (CPU and RAM of the last hour, uptime, load) and system logs ([details](docs/usage.md#monitoring-and-logs)) | Plesk | Read-only, Linux only |
+| Backups and snapshots | Copies of services and of the panel, with restore | Implemented |
+| Terminal | Shell on the server or inside a service (xterm.js) | Implemented |
+| Firewall | Ports of the server, with UFW | Implemented |
+| Email | Sending only, with Postfix and DKIM, directly or through a relay | Implemented |
+| Cron jobs | Commands on the server or inside a service, with history | Implemented |
 
 ## Stack
 
-- **Server:** Go, standard library only. Serves precompressed assets (Brotli, gzip) with SPA fallback.
-- **Web:** React, TypeScript, Vite, Tailwind CSS.
+- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. [`pgx`](https://github.com/jackc/pgx) and [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) for the database manager, [`coder/websocket`](https://github.com/coder/websocket) and [`creack/pty`](https://github.com/creack/pty) for the terminal. Serves precompressed assets (Brotli, gzip) with SPA fallback.
+- **Web:** React, TypeScript, Vite, Tailwind CSS; CodeMirror for the editor, xterm.js for the terminal.
 
-## Requirements
+## Quick start
 
-- Go (version in `go.mod`)
-- Node.js and [pnpm](https://pnpm.io/)
-- [Task](https://taskfile.dev/)
-
-## Usage
+You need Go, Node.js, [pnpm](https://pnpm.io/) and [Task](https://taskfile.dev/) ([versions](docs/development.md#requirements)).
 
 ```sh
-task run        # build the web app and start the server on http://localhost:8080
-task web:dev    # Vite dev server
-task web:test   # run web tests
-task build      # build the roost-desk binary
-task clean      # remove build output
+task run        # build and start the panel on http://localhost:8080
 ```
 
-The binary reads `web/dist` relative to the working directory, so run it from the project root.
+On first start the server log shows the setup code that creates the administrator.
 
-To try the panel on a test virtual machine (`task vm:deploy`), see [docs/vm.md](docs/vm.md).
+> The panel runs as root on a server and uses plain HTTP. Read [security](docs/security.md) and try it on a [test VM](docs/vm.md).
+
+## Documentation
+
+See [docs/](docs/README.md): usage, security, configuration, development, architecture, test VM and [known issues](docs/known-issues.md).
