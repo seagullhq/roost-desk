@@ -213,16 +213,13 @@ func (m *Manager) serveSaveCronJob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// target is the main container of a service. A Compose file without a domain has
-// none: a single container is it.
+// target is the main container of a service, empty if none is recognised.
 func (m *Manager) target(ctx context.Context, bin string, s service) string {
-	if name := mainContainer(s.Spec); name != "" {
-		return name
+	// the generated files need no question to the engine
+	if !ownCompose(s.Spec) {
+		return mainContainer(s, nil)
 	}
-	if all := m.containers(ctx, bin)[s.ID]; len(all) == 1 {
-		return all[0].Name
-	}
-	return ""
+	return mainContainer(s, m.containers(ctx, bin)[s.ID])
 }
 
 // cronJob returns the job of the address, answering if there is none.

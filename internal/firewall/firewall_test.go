@@ -126,3 +126,34 @@ udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=3,fd=14)
 		t.Fatal(l)
 	}
 }
+
+// UFW drops the traffic of Podman containers: the panel adds rules for each bridge
+func TestAllowContainers(t *testing.T) {
+	var calls []string
+	run := func(_ context.Context, out io.Writer, name string, args ...string) error {
+		call := name + " " + strings.Join(args, " ")
+		calls = append(calls, call)
+		switch {
+		case strings.HasPrefix(call, "podman network ls"):
+			io.WriteString(out, "podman\nroost-desk\nlan\n")
+		case strings.HasPrefix(call, "podman network inspect"):
+			io.WriteString(out, "podman0\npodman1\neth0\n")
+		}
+		return nil
+	}
+	if err := New(&engine.Engine{Run: run, Supported: true}).AllowContainers(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(calls, "\n")
+	for _, want := range []string{"ufw route allow in on podman0", "ufw allow in on podman1 to any port 53"} {
+		if !strings.Contains(all, want) {
+			t.Error("missing", want, all)
+		}
+	}
+	if strings.Contains(all, "on eth0") {
+		t.Error("a card of the server was opened", all)
+	}
+	if got := strings.Join(deleteArgs("route allow in on podman0"), " "); got != "--force route delete allow in on podman0" {
+		t.Error(got)
+	}
+}

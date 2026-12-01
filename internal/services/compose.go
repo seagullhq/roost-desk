@@ -33,8 +33,12 @@ type serviceSpec struct {
 	Template string `json:"template,omitempty"`
 	Repo     string `json:"repo,omitempty"` // git
 	Branch   string `json:"branch,omitempty"`
-	Build    string `json:"build,omitempty"` // git: dockerfile or compose; empty: dockerfile
-	File     string `json:"file,omitempty"`  // git: the file to build, relative to the repository
+	Build    string `json:"build,omitempty"`   // git: dockerfile or compose; empty: detected at each deploy (detect.go)
+	File     string `json:"file,omitempty"`    // git: the file to build, relative to the repository
+	Node     string `json:"node,omitempty"`    // node: major version of the image, or "lts"
+	Start    string `json:"start,omitempty"`   // node: command that starts the app, "npm start" when empty
+	Before   string `json:"before,omitempty"`  // node: command run before the start, e.g. a migration
+	Persist  string `json:"persist,omitempty"` // node: folder inside the container kept in a volume
 
 	// git: replaces the content of File after every clone; empty: the repository's
 	Content string `json:"content,omitempty"`
@@ -53,6 +57,9 @@ var (
 	// https without credentials, or SSH as user@host:path; neither can start with a dash
 	repoURL     = regexp.MustCompile(`^(https://[A-Za-z0-9][^\s/@]*(/[^\s@]+)+|[A-Za-z0-9_][\w.-]*@[A-Za-z0-9][\w.-]*:[\w~./-]+)$`)
 	branchName  = regexp.MustCompile(`^\w[\w./-]*$`)
+	nodeVersion = regexp.MustCompile(`^[1-9][0-9]$`)
+	// a folder inside the container: absolute, no dots, not the root
+	persistPath = regexp.MustCompile(`^/[A-Za-z0-9_][A-Za-z0-9_/-]{0,199}$`)
 	composeName = regexp.MustCompile(`^[A-Za-z0-9][\w.-]*$`)
 	repoFile    = regexp.MustCompile(`^[\w.][\w./-]{0,199}$`)
 	envLine     = regexp.MustCompile(`^[A-Za-z_]\w*=[^\x00\r]*$`)
@@ -62,6 +69,9 @@ var (
 var templatePorts = map[string]int{"wordpress": 80, "ghost": 2368, "uptime-kuma": 3001, "postgres": 5432, "mariadb": 3306, "redis": 6379}
 
 var databaseTemplates = map[string]bool{"postgres": true, "mariadb": true, "redis": true}
+
+// nodeDefault is the major version of new Node.js services: an active LTS line.
+const nodeDefault = "26"
 
 // normalize cleans the spec and rejects anything unexpected. Fields of other types are dropped.
 func (s serviceSpec) normalize() (serviceSpec, error) {
@@ -126,10 +136,36 @@ func (s serviceSpec) normalize() (serviceSpec, error) {
 		}
 		out.Build, out.File = s.Build, strings.TrimSpace(s.File)
 		switch out.Build {
-		case "", "dockerfile":
+		case "":
+			// detected at each deploy from the repository, see detect.go
+			out.Expose = strings.TrimSpace(s.Expose)
+			if out.Expose != "" && !composeName.MatchString(out.Expose) {
+				return out, errors.New("enter the Compose service that receives the domain")
+			}
+			out.Node = strings.TrimSpace(s.Node)
+			if out.Node != "" && !nodeVersion.MatchString(out.Node) {
+				return out, errors.New("node: a major version such as 24")
+			}
+			out.Start = strings.TrimSpace(s.Start)
+			if len(out.Start) > 512 || strings.ContainsAny(out.Start, "\n\r") {
+				return out, errors.New("start command: one line, at most 512 characters")
+			}
+			out.Before = strings.TrimSpace(s.Before)
+			if len(out.Before) > 512 || strings.ContainsAny(out.Before, "\n\r") {
+				return out, errors.New("command before start: one line, at most 512 characters")
+			}
+			out.Persist = strings.TrimSpace(s.Persist)
+			if out.Persist != "" && !persistPath.MatchString(out.Persist) {
+				return out, errors.New("persistent folder: an absolute path inside the container, such as /app/storage")
+			}
+		case "dockerfile":
 			out.Build = "dockerfile"
 			if out.File == "" {
 				out.File = "Dockerfile"
+			}
+			// the build would fail much later, with an error that doesn't say why
+			if ext := strings.ToLower(filepath.Ext(out.File)); ext == ".yml" || ext == ".yaml" {
+				return out, errors.New("file: this is a Compose file, choose to build with a Compose file")
 			}
 		case "compose":
 			out.Expose = strings.TrimSpace(s.Expose)
@@ -142,7 +178,7 @@ func (s serviceSpec) normalize() (serviceSpec, error) {
 		default:
 			return out, errors.New("build with a Dockerfile or a Compose file")
 		}
-		if !repoFile.MatchString(out.File) || !filepath.IsLocal(out.File) {
+		if out.File != "" && (!repoFile.MatchString(out.File) || !filepath.IsLocal(out.File)) {
 			return out, errors.New("file: a path inside the repository, without spaces")
 		}
 		if strings.TrimSpace(s.Content) != "" {
@@ -299,6 +335,24 @@ func composeFiles(id string, s serviceSpec, engine string, secrets map[string]st
 			env["PORT"] = strconv.Itoa(s.Port)
 		}
 		app["environment"] = env
+	case "node":
+		// built from ./source by the Dockerfile next to this file, see node.go
+		build := obj{"context": ".", "dockerfile": "Dockerfile"}
+		if args := publicArgs(s.Env); len(args) > 0 {
+			build["args"] = args
+		}
+		app["build"] = build
+		if s.Persist != "" {
+			volume(app, "storage", s.Persist)
+		}
+		app["mem_limit"] = nodeMemory
+		app["cpus"] = nodeCPUs
+		app["pids_limit"] = nodePids
+		env := environment(s.Env)
+		if _, set := env["PORT"]; !set {
+			env["PORT"] = strconv.Itoa(s.Port)
+		}
+		app["environment"] = env
 	case "template":
 		switch s.Template {
 		case "wordpress":
@@ -348,5 +402,9 @@ func composeFiles(id string, s serviceSpec, engine string, secrets map[string]st
 		file["volumes"] = volumes
 	}
 	b, err := json.MarshalIndent(file, "", "  ")
-	return map[string][]byte{"compose.yaml": b}, err
+	files := map[string][]byte{"compose.yaml": b}
+	if s.Type == "node" {
+		files["Dockerfile"] = nodeDockerfile(s)
+	}
+	return files, err
 }

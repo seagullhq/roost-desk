@@ -33,6 +33,7 @@ type service struct {
 	Failed  string // error of the last operation
 	// project of the service; its name replaces the one stored in Spec
 	ProjectID int64
+	Main      string // container chosen by the user as the main one
 }
 
 type serviceView struct {
@@ -44,6 +45,10 @@ type serviceView struct {
 	Error  string `json:"error"`
 
 	Containers []container `json:"containers,omitempty"` // besides the main one
+	Main       string      `json:"main"`                 // main container; empty: none recognised
+	MainChosen string      `json:"mainChosen,omitempty"` // the choice of the user
+	CanChoose  bool        `json:"canChooseMain,omitempty"`
+	Databases  []container `json:"databases,omitempty"` // database servers inside the service
 }
 
 type Manager struct {
@@ -57,6 +62,8 @@ type Manager struct {
 	acmeDir  string // answers to the certificate challenges
 
 	user func(*http.Request) string // who is asking, for the personal pins
+	// AllowNetworks lets the networks of the containers through the firewall; may be nil
+	AllowNetworks func(context.Context) error
 
 	mu   sync.Mutex      // guards busy and the checks made before inserting
 	busy map[string]bool // services with a running operation
@@ -86,6 +93,9 @@ func NewManager(db *sql.DB, dir string, e *engine.Engine) (*Manager, error) {
 	)`)
 	if err == nil {
 		err = migrateProjects(db)
+	}
+	if err == nil {
+		err = migrateMain(db)
 	}
 	if err == nil {
 		err = migratePins(db)
@@ -119,7 +129,10 @@ func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
 	m.mailRoutes(mux, a)
 	mux.HandleFunc("GET /api/settings/timezone", a.RequireAdmin(m.serveTimezone))
 	mux.HandleFunc("PUT /api/settings/timezone", a.RequireAdmin(m.serveSetTimezone))
+	mux.HandleFunc("GET /api/settings/build-dns", a.RequireAdmin(m.serveBuildDNS))
+	mux.HandleFunc("PUT /api/settings/build-dns", a.RequireAdmin(m.serveSetBuildDNS))
 	mux.HandleFunc("POST /api/webserver", a.RequireAdmin(m.serveSwitch))
+	mux.HandleFunc("POST /api/services/inspect", a.RequireAdmin(m.serveInspect))
 	mux.HandleFunc("GET /api/settings/certificates", a.RequireAdmin(m.serveCertificates))
 	mux.HandleFunc("PUT /api/settings/certificates", a.RequireAdmin(m.serveSetCertificates))
 	mux.HandleFunc("GET /api/settings/upload", a.RequireAdmin(m.serveUploadLimit))
@@ -134,6 +147,7 @@ func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
 	mux.HandleFunc("DELETE /api/services/{id}/uploads", a.RequireAdmin(m.serveUpload))
 	mux.HandleFunc("POST /api/services/{id}/{action}", a.RequireAdmin(m.serveAction))
 	mux.HandleFunc("PUT /api/services/{id}/project", a.RequireAdmin(m.serveMove))
+	mux.HandleFunc("PUT /api/services/{id}/main", a.RequireAdmin(m.serveMain))
 	mux.HandleFunc("GET /api/projects", a.Require(m.serveProjects))
 	mux.HandleFunc("POST /api/projects", a.RequireAdmin(m.serveCreateProject))
 	mux.HandleFunc("PUT /api/projects/{id}", a.RequireAdmin(m.serveRenameProject))
@@ -141,7 +155,7 @@ func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
 }
 
 func (m *Manager) list() ([]service, error) {
-	rows, err := m.db.Query(`SELECT s.id, s.spec, s.secrets, s.failed, COALESCE(p.id, 0), COALESCE(p.name, '')
+	rows, err := m.db.Query(`SELECT s.id, s.spec, s.secrets, s.failed, COALESCE(p.id, 0), COALESCE(p.name, ''), s.main
 		FROM services s LEFT JOIN projects p ON p.id = s.project_id ORDER BY s.id`)
 	if err != nil {
 		return nil, err
@@ -151,7 +165,7 @@ func (m *Manager) list() ([]service, error) {
 	for rows.Next() {
 		var s service
 		var spec, secrets, projectName string
-		if err := rows.Scan(&s.ID, &spec, &secrets, &s.Failed, &s.ProjectID, &projectName); err != nil {
+		if err := rows.Scan(&s.ID, &spec, &secrets, &s.Failed, &s.ProjectID, &projectName, &s.Main); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(spec), &s.Spec), json.Unmarshal([]byte(secrets), &s.Secrets)); err != nil {
@@ -218,15 +232,6 @@ func (m *Manager) containers(ctx context.Context, bin string) map[string][]conta
 	return out
 }
 
-// mainContainer is the Compose service the panel's service is named after: "app"
-// in the generated files, the one receiving the domain in a user's file.
-func mainContainer(spec serviceSpec) string {
-	if ownCompose(spec) {
-		return spec.Expose // empty without a domain: none is the main one
-	}
-	return "app"
-}
-
 // status follows the main container; without one, any running container is enough.
 func (m *Manager) status(s service, containers []container) string {
 	m.mu.Lock()
@@ -238,7 +243,7 @@ func (m *Manager) status(s service, containers []container) string {
 	if s.Failed != "" {
 		return "failed"
 	}
-	main := mainContainer(s.Spec)
+	main := mainContainer(s, containers)
 	hasMain := slices.ContainsFunc(containers, func(c container) bool { return c.Name == main })
 	if slices.ContainsFunc(containers, func(c container) bool { return c.State == "running" && (!hasMain || c.Name == main) }) {
 		return "running"
@@ -248,14 +253,20 @@ func (m *Manager) status(s service, containers []container) string {
 
 func (m *Manager) view(s service, containers []container) serviceView {
 	var others []container
-	main := mainContainer(s.Spec)
+	main := mainContainer(s, containers)
 	for _, c := range containers {
-		// a single container is the service itself
-		if c.Name != main && (main != "" || len(containers) > 1) {
+		if c.Name != main {
 			others = append(others, c)
 		}
 	}
-	return serviceView{ID: s.ID, ProjectID: s.ProjectID, serviceSpec: s.Spec, Status: m.status(s, containers), Error: s.Failed, Containers: others}
+	v := serviceView{ID: s.ID, ProjectID: s.ProjectID, serviceSpec: s.Spec, Status: m.status(s, containers), Error: s.Failed,
+		Containers: others, Main: main, MainChosen: s.Main, CanChoose: ownCompose(s.Spec),
+		Databases: databasesIn(s, containers)}
+	// without a domain the port of a Compose file is only a default of the form
+	if v.CanChoose && s.Spec.Domain == "" {
+		v.Port = 0
+	}
+	return v
 }
 
 func (m *Manager) serveList(w http.ResponseWriter, r *http.Request) {
@@ -308,7 +319,8 @@ func (m *Manager) serveDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		out.DeployLog = string(bytes.ToValidUTF8(b, nil))
 	}
-	if name != "" && out.Status == "running" {
+	// also when only the main container stopped: the logs say why
+	if name != "" && (out.Status == "running" || slices.ContainsFunc(out.Containers, func(c container) bool { return c.State == "running" })) {
 		var logs engine.LogBuffer
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
@@ -331,8 +343,10 @@ func (m *Manager) clone(ctx context.Context, out io.Writer, dir string, spec ser
 	if err := m.engine.Run(ctx, out, "git", "clone", "--depth", "1", "--branch", spec.Branch, "--", spec.Repo, next); err != nil {
 		return fmt.Errorf("git clone: %w", err)
 	}
+	// the file to check: the one chosen, or the Dockerfile of a build chosen before. A build
+	// detected from the repository is checked after the clone, see detect.go
 	file := spec.File
-	if file == "" {
+	if file == "" && spec.Build != "" {
 		file = "Dockerfile" // stored by an earlier version
 	}
 	// os.Root refuses symlinks that lead outside the repository
@@ -340,19 +354,22 @@ func (m *Manager) clone(ctx context.Context, out io.Writer, dir string, spec ser
 	if err != nil {
 		return err
 	}
-	info, err := root.Stat(file)
-	if err == nil && info.Mode().IsRegular() && spec.Content != "" {
-		fmt.Fprintf(out, "using the version of %s edited in the panel\n", file)
-		// removed first: a symlink is replaced, not followed
-		if err = errors.Join(root.Remove(file), root.WriteFile(file, []byte(spec.Content), 0o600)); err != nil {
+	if file != "" {
+		info, statErr := root.Stat(file)
+		if statErr != nil || !info.Mode().IsRegular() {
 			root.Close()
-			return fmt.Errorf("write %q: %w", file, err)
+			return fmt.Errorf("the repository has no file %q", file)
+		}
+		if spec.Content != "" {
+			fmt.Fprintf(out, "using the version of %s edited in the panel\n", file)
+			// removed first: a symlink is replaced, not followed
+			if err := errors.Join(root.Remove(file), root.WriteFile(file, []byte(spec.Content), 0o600)); err != nil {
+				root.Close()
+				return fmt.Errorf("write %q: %w", file, err)
+			}
 		}
 	}
 	root.Close() // before the rename: Windows can't move an open folder
-	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("the repository has no file %q", file)
-	}
 	if err := os.RemoveAll(source); err != nil {
 		return err
 	}
@@ -515,12 +532,33 @@ func (m *Manager) assignPort(s *service) error {
 func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s service) error {
 	dir := filepath.Join(m.dir, s.ID)
 	if m.engine.Proxy(ctx) == "" {
-		return errors.New("a web server is required: install Caddy, nginx or Apache from Server Settings")
+		return errors.New("a web server is required: install Caddy, nginx, Apache or Traefik from Server Settings")
 	}
+	// before the build, which needs the network
+	m.allowNetworks(ctx, out)
 	if err := m.assignPort(&s); err != nil {
 		return err
 	}
-	files, err := composeFiles(s.ID, s.Spec, bin, s.Secrets)
+	// a repository is cloned first: what to build is read from it
+	spec := s.Spec
+	if spec.Type == "git" {
+		if err := m.clone(ctx, out, dir, spec); err != nil {
+			return err
+		}
+		source := filepath.Join(dir, "source")
+		resolved, err := detectBuild(source, spec)
+		if err != nil {
+			return err
+		}
+		spec = resolved
+		// a Compose file of the repository runs with the host's rights: check it first
+		if spec.Build == "compose" {
+			if err := m.checkRepoCompose(ctx, bin, source, spec.File); err != nil {
+				return err
+			}
+		}
+	}
+	files, err := composeFiles(s.ID, spec, bin, s.Secrets)
 	if err != nil {
 		return err
 	}
@@ -541,17 +579,14 @@ func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s servi
 			return err
 		}
 	}
-	if s.Spec.Type == "git" {
-		if err := m.clone(ctx, out, dir, s.Spec); err != nil {
-			return err
-		}
+	if spec.Type == "git" || spec.Type == "node" {
 		mark := filepath.Join(dir, repoComposeMark)
-		if ownCompose(s.Spec) {
-			if err := errors.Join(m.copyUploads(s), writeRepoEnv(filepath.Join(dir, "source"), s.Spec)); err != nil {
+		if ownCompose(spec) {
+			if err := errors.Join(m.copyUploads(s), writeRepoEnv(filepath.Join(dir, "source"), spec)); err != nil {
 				return err
 			}
 			// a file generated by an earlier Dockerfile build is no longer used
-			if err := errors.Join(os.WriteFile(mark, []byte(s.Spec.File), 0o600), removeIfExists(filepath.Join(dir, "compose.yaml"))); err != nil {
+			if err := errors.Join(os.WriteFile(mark, []byte(spec.File), 0o600), removeIfExists(filepath.Join(dir, "compose.yaml"))); err != nil {
 				return err
 			}
 		} else if err := removeIfExists(mark); err != nil {
@@ -562,16 +597,35 @@ func (m *Manager) deploy(ctx context.Context, out io.Writer, bin string, s servi
 		return err
 	}
 	args := []string{"up", "-d", "--remove-orphans"}
-	if s.Spec.Type == "git" {
+	if spec.Type == "git" || spec.Type == "node" {
 		args = append(args, "--build")
+		// DNS chosen in Server Settings: before the subcommand, as a global option
+		servers, err := m.savedBuildDNS()
+		if err != nil {
+			return err
+		}
+		args = append(podmanBuildDNS(bin, servers), args...)
 	}
-	if err := m.compose(ctx, out, bin, s.ID, args...); err != nil {
+	err = m.compose(ctx, out, bin, s.ID, args...)
+	// Compose may have created a network, also when it then failed
+	m.allowNetworks(ctx, out)
+	if err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
 	if s.Spec.Domain != "" {
 		return m.updateProxy(ctx, out, bin)
 	}
 	return nil
+}
+
+// allowNetworks only warns: without the rules the containers fail with their own message.
+func (m *Manager) allowNetworks(ctx context.Context, out io.Writer) {
+	if m.AllowNetworks == nil {
+		return
+	}
+	if err := m.AllowNetworks(ctx); err != nil {
+		fmt.Fprintln(out, "warning: firewall rules for the containers:", err)
+	}
 }
 
 // start runs an operation in the background, one at a time per service.
@@ -630,7 +684,7 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if m.engine.Proxy(r.Context()) == "" {
-		http.Error(w, "a web server is required: install Caddy, nginx or Apache from Server Settings", http.StatusServiceUnavailable)
+		http.Error(w, "a web server is required: install Caddy, nginx, Apache or Traefik from Server Settings", http.StatusServiceUnavailable)
 		return
 	}
 

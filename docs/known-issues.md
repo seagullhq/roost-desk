@@ -26,8 +26,9 @@ From a code review of 28 November 2026. "Reproduced" means a test showed it; the
 | Low | A commented `import` line in the Caddyfile counts as present (reproduced) | `internal/services/proxy.go` | Compare whole lines |
 | Low | Caddy installation removes the old proxy container before `apt` succeeds | `internal/engine` | Remove it afterwards |
 | Low | The engine isn't stored per service; deleting can leave volumes behind | `internal/services` | Store it; check volumes |
-| Low | Non-administrators can download every file in the listed folders and see repository URLs | `internal/files`, `services` | Restrict downloads; reject query strings in URLs |
-| Low | Password forms allow double submission; failed logout and 401 on file preview aren't handled | `web/src` | Busy state, error messages |
+| High | Every user can read and change all files of the file browser as root | `internal/files` | Roles and permissions |
+| Low | Non-administrators see repository URLs | `services` | Reject query strings in URLs |
+| Low | Password forms allow double submission; failed logout isn't handled | `web/src` | Busy state, error messages |
 | Low | Database errors look like "not logged in" | `internal/auth` | Answer 500 |
 | Low | `vm:deploy` uses a fixed temporary folder | `Taskfile.yml` | `mktemp -d` |
 | Low | `pnpm lint` reports 10 warnings | `web/src` | — |

@@ -14,7 +14,7 @@ const box = `flex flex-col items-center gap-1 rounded-lg border border-dashed bo
 
 // what the current user pinned, in pin order: projects first, then single services
 export function PinnedList() {
-  const { resources, projects, loading, loadError, run, requestDeploy, pin, pinProject } = useApp()
+  const { resources, projects, loading, loadError, run, requestDeploy, pin, pinProject, setMain } = useApp()
   const [, navigate] = useLocation()
   const admin = useSession()?.role === 'admin'
   const [message, setMessage] = useState('')
@@ -63,6 +63,7 @@ export function PinnedList() {
             onOpen={() => navigate(`/services/${r.id}`)}
             onDeploy={() => requestDeploy(r)}
             onAction={a => run(r, a)}
+            onMain={c => setMain(r, c)}
             onPin={on => {
               // inside a pinned project the row stays
               if (!grouped) leaving(r.name)

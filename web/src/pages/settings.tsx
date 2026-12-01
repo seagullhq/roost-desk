@@ -21,7 +21,9 @@ export default function Settings() {
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
       {/* links, not tabs: each section has its own address. A row on narrow screens */}
-      <nav aria-label="Server settings" className="shrink-0 md:w-44">
+      {/* stays in view while the section scrolls. On narrow screens it covers the
+          padding of <main> too, so nothing shows above it */}
+      <nav aria-label="Server settings" className="sticky -top-6 z-10 shrink-0 bg-slate-50 py-2 md:top-0 md:w-44 md:py-0">
         <ul className="flex flex-wrap gap-1 md:flex-col">
           {sections.map(s => (
             <li key={s.id}>

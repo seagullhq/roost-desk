@@ -33,7 +33,24 @@ The dashboard shows only what you pinned, in the order you pinned it: first the 
 
 ### Sub-services
 
-A service made of more containers, such as WordPress with its database, shows a **sub-services** button next to its name, in the list of services and on the dashboard. It opens one row for each container besides the main one, which the service row already represents: `app` for templates, the container that receives the domain for a Compose file (without a domain, all are listed). The status of the service follows the main container. Actions apply to the whole service. Sub-services appear after the first deploy.
+A service made of more containers, such as WordPress with its database, shows a **sub-services** button next to its name, in the list of services and on the dashboard. It opens one row for each container besides the main one, which the service row already represents. The status of the service follows the main container. Actions apply to the whole service. Sub-services appear after the first deploy.
+
+For templates the main container is `app`. A Compose file doesn't say which one it is: the panel takes the container that receives the domain, otherwise it guesses (databases, workers and proxies are set aside, then the name of the service, `app`, `web`, `server`, `frontend`). When in doubt none is chosen and all containers are listed. Change it with **Set as main** on a sub-service, or **Main service** on the page of the service; nothing is deployed again.
+
+### Databases
+
+**Database** lists the services that are a database and, under **Inside services**, the database servers that run within another one, such as MariaDB for WordPress or the Postgres of a Compose file. They are recognised by the name of their image, after the first deploy; actions are on the service they belong to.
+
+### Database manager
+
+The database button on the row of a database, also when it is a sub-service, or **Database manager** on the **Database** page, opens a separate page at `/db`, in a new tab, for PostgreSQL, MariaDB and MySQL containers of the services. It needs the panel session of an administrator, then a user and password **of the database**: what you can read and change is decided by that user. Passwords of templates are on the page of the service; WordPress and Ghost use the user `app`.
+
+- Tables and views on the left; their rows 50 at a time, with sorting by column and filters.
+- Open a row to see it whole, change or delete it, or add one with **New row**. Rows are changed only in tables with a primary key, and a save is refused if the value changed meanwhile.
+- **SQL** runs one statement (**Ctrl+Enter**). Without **Allow changes** it runs read-only and is rolled back; this protects against mistakes, while the real limit is the database user. Results stop at 500 rows, long values at 64 KB, queries after 30 seconds. **Cancel** stops waiting; MariaDB and MySQL may still finish the statement.
+- The session ends after 30 minutes without use or when the panel restarts. The password stays in the memory of the panel; sign ins, queries and row changes are logged without their values.
+
+The panel connects to the address of the container, so the database checks the password. A database that accepts any password is refused. Redis, MongoDB, import, export and structure editing are not available: use SQL.
 
 ### Categories
 
@@ -47,7 +64,7 @@ Every service is a Compose project named `rd-<name>`, with its files in `/var/li
 
 | Type | What runs |
 |---|---|
-| Git | The repository is cloned, then built from a `Dockerfile` (the app gets the `PORT` variable) or run from a Compose file in it |
+| Git | The repository is cloned, then built from what it holds, chosen at each deploy: a `Dockerfile` (it wins), else a Compose file (checked first: no privileged mode, host network, devices, extra capabilities, or mounts outside the repository), else a Node.js project (`package.json`): dependencies from the lockfile without install scripts, `npm run build` if present, then the start script, `main`, or `index.js`, as user `node`, with 1 GB of memory and 512 processes. The Node.js version comes from `.nvmrc`, then `engines.node`, then defaults to 26. Variables `NEXT_PUBLIC_*` also reach the build, as build arguments. A **persistent folder** (such as `/app/storage`) is kept in a named volume across deploys. A Prisma project runs `npx prisma migrate deploy` before it starts, unless a command before start is set. |
 | Docker image | One container from the image |
 | Raw Compose | Your file; with a domain, the chosen service joins the shared `roost-desk` network |
 | Template | Official images, with random passwords shown in the service page |
@@ -170,16 +187,29 @@ DNS records, checks, queue and sending from the services are only for Postfix:
 
 ## File browser
 
-The Files page is read-only and available to every user. By default it shows `/var/www` and `/srv`. To change the folders, put this line in `/etc/roost-desk.env` and restart the service:
+The Files page is available to every user, who can read **and change** the files of the listed folders; roles and permissions are not implemented yet. The service runs as root, so file permissions on the server don't restrict anyone.
+
+By default it shows `/var/www` and `/srv`. Administrators add or remove other folders in **Server Settings** (**File browser folders**), confirming with their password. System folders (`/etc`, `/root`, `/usr`, `/var/lib` and so on), the data of the panel and any folder that contains one of them are refused. The folders of `ROOST_ROOTS` are fixed there; change them in `/etc/roost-desk.env` and restart the service:
 
 ```ini
 # colon separated
 ROOST_ROOTS=/var/www:/srv
 ```
 
-Administrators also see the named volumes of the services, listed as `service / volume`, with Docker or Podman. They can hold passwords and other private data, so other users can't see or open them. Bind mounts are not listed.
+Administrators also see, with Docker or Podman, one row for each service with files in named volumes; the **Files** button of a service (in the list, the dashboard and its page) leads there. These volumes can hold passwords and other private data, so other users can't see or open them. Bind mounts are not listed.
 
-The service runs as root, so the listed folders are readable in full by every panel user.
+**Database data is never shown**, because changing it while the database runs corrupts it: use **Backups** or the terminal of the container. It is recognised for the templates, and for other services by the files inside the volume (PostgreSQL, MariaDB, MySQL, Redis and alike, MongoDB, ClickHouse, InfluxDB 1 and 2, Elasticsearch, OpenSearch, CouchDB, Cassandra, Neo4j, Meilisearch, Qdrant, RabbitMQ, etcd, CockroachDB). A volume without any file stays hidden until something writes one.
+
+**SQLite files** in any listed folder appear as locked: they can't be opened, downloaded, changed, renamed or deleted, nor can a folder that contains one (or with more than 100,000 entries, which isn't checked). They are recognised by their content, or by the extension `.db`, `.sqlite`, `.sqlite3`, `.db3` and its journals, so other files with those names are locked too. Not recognised: a database engine not listed above, and encrypted SQLite files with another extension.
+
+- **Browse:** choose a folder from the menu or the path above the list, sort by name, size or date, filter the names of the open folder. Files starting with a dot are hidden until you ask for them.
+- **Preview:** a text file (UTF-8, up to 1 MB) opens beside the list. **Edit** opens it in the editor.
+- **Editor:** a tree of the folders, up to 20 files open in tabs, syntax colors for the common web and configuration languages, line numbers, find and replace (**Ctrl+F**), undo, and **Save** or **Ctrl+S**. **Esc** then **Tab** moves the focus out of the text. Text that isn't saved stays while you use other pages or sign in again, and the browser asks before closing or reloading; it is kept in memory only, so a reload discards it. If the file changed on the server meanwhile, you choose whether to overwrite it or reload it. Line endings are preserved; a file that mixes them opens read-only. A file with several names (hard links) can't be saved. There is no search across files and no history of versions.
+- **Upload:** use **Upload** or drop files on the list, up to 1 GB each. An existing file is replaced only after you agree. Folders can't be uploaded.
+- **New folder, rename:** inside the open folder. Moving, copying, archives and permissions are not available.
+- **Trash:** deleting moves the item to `.roost-trash` inside its listed folder, readable only by root. Restore it or delete it for good from **Trash**. The trash is never emptied automatically and uses disk space.
+
+New files belong to the owner of the folder; a replaced file keeps its owner, permissions (without setuid and setgid), access lists and other extended attributes. Saving through a symbolic link changes the file it points to. The folder of the panel's own program is never shown. `.ssh` folders are never shown. Reads and changes are written to the log of the service with the user name.
 
 ## Monitoring and logs
 

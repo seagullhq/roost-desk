@@ -25,7 +25,7 @@ it('groups services by project and moves one without touching it', async () => {
   const state: AppState = {
     resources: [{ ...first, project: 'Shop', projectId: 1 }, { ...second, project: '', projectId: 0 }],
     projects: [{ id: 2, name: 'Blog' }, { id: 1, name: 'Shop' }],
-    loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(),
+    loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(), setMain: vi.fn(),
   }
   const user = userEvent.setup()
   render(

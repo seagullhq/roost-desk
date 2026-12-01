@@ -12,7 +12,8 @@ import (
 
 func TestGitBuild(t *testing.T) {
 	base := serviceSpec{Type: "git", Name: "shop", Port: 3000, Repo: "https://github.com/a/b", Branch: "main"}
-	if s, err := base.normalize(); err != nil || s.Build != "dockerfile" || s.File != "Dockerfile" {
+	// no build chosen: detected at each deploy
+	if s, err := base.normalize(); err != nil || s.Build != "" || s.File != "" {
 		t.Fatal(s, err)
 	}
 	for _, file := range []string{"../x", "/etc/x", "a/../../x", "-x", "a b"} {

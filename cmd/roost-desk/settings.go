@@ -12,12 +12,11 @@ import (
 // serverSettings is what Server Settings shows about this installation. Read only:
 // values change in the environment of the service. Never add secrets here.
 type serverSettings struct {
-	Hostname    string   `json:"hostname"`
-	OS          string   `json:"os"` // empty if unknown
-	Arch        string   `json:"arch"`
-	DataDir     string   `json:"dataDir"`
-	FileRoots   []string `json:"fileRoots"`
-	BreachCheck bool     `json:"breachCheck"`
+	Hostname    string `json:"hostname"`
+	OS          string `json:"os"` // empty if unknown
+	Arch        string `json:"arch"`
+	DataDir     string `json:"dataDir"`
+	BreachCheck bool   `json:"breachCheck"`
 }
 
 // osName reads the readable name of the system from the content of /etc/os-release.

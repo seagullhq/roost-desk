@@ -13,6 +13,7 @@ import (
 	_ "time/tzdata"
 
 	"roost-desk/internal/auth"
+	"roost-desk/internal/databases"
 	"roost-desk/internal/engine"
 	"roost-desk/internal/files"
 	"roost-desk/internal/firewall"
@@ -64,14 +65,15 @@ func main() {
 		log.Fatal("database: ", err)
 	}
 
-	// volumes hold the data and passwords of the services: administrators only
+	// volumes hold the data and passwords of the services: administrators only.
+	// Database volumes are not listed at all
 	browser.Extra = func(r *http.Request) []files.Root {
 		if !a.IsAdmin(r) {
 			return nil
 		}
 		var out []files.Root
-		for _, v := range manager.Volumes(r.Context()) {
-			out = append(out, files.Root{Name: v.Service + " / " + v.Name, Path: v.Path})
+		for _, v := range manager.FileVolumes(r.Context()) {
+			out = append(out, files.Root{Name: v.Service + " / " + v.Label, Path: v.Path, Service: v.Service})
 		}
 		return out
 	}
@@ -79,8 +81,10 @@ func main() {
 	a.Routes(http.DefaultServeMux)
 	containers.Routes(http.DefaultServeMux, a)
 	manager.Routes(http.DefaultServeMux, a)
+	databases.New(manager).Routes(http.DefaultServeMux, a)
 	walls := firewall.New(containers)
 	walls.Routes(http.DefaultServeMux, a)
+	manager.AllowNetworks = walls.AllowContainers
 	server := &http.Server{
 		Handler: httpx.Secure(http.DefaultServeMux),
 		// slow clients can't hold connections open
@@ -98,12 +102,25 @@ func main() {
 	http.HandleFunc("GET /api/monitoring", a.Require(history.Serve))
 	// the journal can hold sensitive data: administrators only
 	http.HandleFunc("GET /api/logs", a.RequireAdmin(logs.Serve))
-	http.HandleFunc("GET /api/files", a.Require(browser.List))
-	http.HandleFunc("GET /api/files/content", a.Require(browser.Content))
-	http.HandleFunc("GET /api/server", a.Require(metrics.ServeStats))
+	// every user, until roles and permissions exist
+	if err := files.Migrate(db.DB()); err != nil {
+		log.Fatal("database: ", err)
+	}
+	// the data of the panel is never shown, whatever folder contains it
+	dataDir := absolute(data)
+	if real, err := filepath.EvalSymlinks(dataDir); err == nil {
+		dataDir = real
+	}
+	browser.DB, browser.Hidden, browser.User, browser.Confirm = db.DB(), []string{dataDir}, a.User, a.Confirm
+	// nor the program itself: it runs as root, replacing it would take the server
+	if program, err := os.Executable(); err == nil {
+		browser.Hidden = append(browser.Hidden, filepath.Dir(program))
+	}
+	browser.Routes(http.DefaultServeMux, a)
+	http.HandleFunc("GET /api/server", a.Require(metrics.ServeStats(manager.Timezone)))
 	// paths of the installation: administrators only
 	http.HandleFunc("GET /api/settings", a.RequireAdmin(serveSettings(serverSettings{
-		OS: osName(string(osRelease)), DataDir: absolute(data), FileRoots: filepath.SplitList(roots), BreachCheck: a.Breached != nil,
+		OS: osName(string(osRelease)), DataDir: absolute(data), BreachCheck: a.Breached != nil,
 	})))
 	// unknown API paths must not fall back to the web app
 	http.HandleFunc("/api/", http.NotFound)

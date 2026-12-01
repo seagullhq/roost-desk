@@ -12,7 +12,8 @@ internal/
   services/         services as Compose projects, Caddy routes
   metrics/          CPU, memory, disks and their history
   logs/             systemd journal
-  files/            read-only file browser
+  databases/        database manager: sign in with database credentials, tables, rows, SQL
+  files/            file browser: browse, edit, upload, trash, folders (the code editor is web/src/features/editor, loaded on demand)
   httpx/            JSON helpers, security headers, the Guard interface
   static/           serves the web app
 web/

@@ -8,6 +8,19 @@ const draft = (p: Partial<Draft>): Draft => ({ ...emptyDraft, name: 'shop', ...p
 const errors = (p: Partial<Draft>) => Object.keys(validateDraft(draft(p), initialResources))
 
 describe('new service', () => {
+  it('checks the Node.js service', () => {
+    // a Node.js project is a Git service: the build is detected, the options are optional
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', port: '3000' })).toEqual([])
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', nodeVersion: 'lts' })).toEqual(['nodeVersion'])
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', nodeVersion: '24' })).toEqual([])
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', start: 'node a.js\nrm -rf /' })).toEqual(['start'])
+    expect(toSpec(draft({ type: 'git', repo: 'https://github.com/acme/api', nodeVersion: '22', start: ' npm run start ' })))
+      .toMatchObject({ type: 'git', node: '22', start: 'npm run start', port: 3000 })
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', persist: '/app/storage' })).toEqual([])
+    expect(errors({ type: 'git', repo: 'https://github.com/acme/api', persist: '/app/../etc' })).toEqual(['persist'])
+    // nothing chosen: no build is sent, the server detects it
+    expect(toSpec(draft({ type: 'git', repo: 'https://github.com/acme/api' })).build).toBeUndefined()
+  })
   it('accepts a valid draft of each type', () => {
     expect(errors({ repo: 'https://github.com/acme/shop' })).toEqual([])
     expect(errors({ repo: 'git@github.com:acme/shop.git' })).toEqual([])

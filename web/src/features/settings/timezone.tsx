@@ -31,7 +31,7 @@ export function Timezone() {
   }
 
   return (
-    <Card title="Time zone" description="Used by the schedules of backups and snapshots. The clock of the server doesn't change.">
+    <Card title="Time zone" description="Used by schedules and shown on the dashboard. The clock of the server doesn't change.">
       {error ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert" className="text-xs text-red-700">{error}</p>

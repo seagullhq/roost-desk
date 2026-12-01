@@ -8,9 +8,11 @@ import type { Resource } from '@/types/resource'
 import type { ServiceDetail } from '@/features/services/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { inputClass } from '@/components/ui/field'
 import { Shell } from '@/features/terminal/shell'
 import { Uploads } from '@/features/services/uploads'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { hasFiles, serviceFilesHref } from '@/features/services/has-files'
 import { sourceLabel, statusLabel, statusTone } from '@/features/services/resource-row'
 
 const card = 'rounded-lg border border-slate-200 bg-white p-4 text-sm'
@@ -55,6 +57,7 @@ function Detail({ resource: r }: { resource: Resource }) {
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" size="md" disabled={busy} onClick={() => requestDeploy(r)}>Redeploy</Button>
             <Button variant="outline" size="md" disabled={busy} onClick={() => navigate(`/services/${r.id}/edit`)}>Edit</Button>
+            {hasFiles(r) && <Button variant="outline" size="md" onClick={() => navigate(serviceFilesHref(r))}>Files</Button>}
             {r.status === 'running'
               ? <Button variant="outline" size="md" onClick={() => run(r, 'stop')}>Stop</Button>
               : <Button variant="outline" size="md" disabled={busy} onClick={() => run(r, 'start')}>Start</Button>}
@@ -98,6 +101,7 @@ function Info({ id, busy }: { id: string; busy: boolean }) {
       <dl className={`${card} grid gap-x-8 gap-y-3 sm:grid-cols-2`}>
         <Value label="Name for other containers">{data.host}</Value>
         <Value label="Port in the container">{data.port || '—'}</Value>
+        {data.canChooseMain && <MainChoice resource={data} />}
         <Value label="Category">{data.project || 'Uncategorized'}</Value>
         <Value label="Address">
           {data.domain ? <a href={`https://${data.domain}`} target="_blank" rel="noreferrer" className="text-indigo-700 underline">{data.domain}</a> : 'Internal only'}
@@ -116,6 +120,22 @@ function Info({ id, busy }: { id: string; busy: boolean }) {
       <Output title="Last operation" text={data.deployLog || 'No output.'} />
       <Output title="Container logs" text={data.logs || 'Available while the service is running.'} />
     </>
+  )
+}
+
+// the row of the service stands for this container; the others are its sub-services
+function MainChoice({ resource: s }: { resource: ServiceDetail }) {
+  const { resources, setMain } = useApp()
+  const r = resources.find(x => x.id === s.id)
+  const names = [...new Set([s.main, ...(s.containers ?? []).map(c => c.name), s.mainChosen].filter((n): n is string => Boolean(n)))].sort()
+  const automatic = s.mainChosen ? 'Automatic' : `Automatic: ${s.main || 'none recognised'}`
+  return (
+    <Value label="Main service">
+      <select aria-label="Main service" className={`${inputClass} max-w-xs`} value={s.mainChosen ?? ''} disabled={!r || names.length === 0} onChange={e => setMain(r!, e.target.value)}>
+        <option value="">{names.length === 0 ? 'Available after the first deploy' : automatic}</option>
+        {names.map(n => <option key={n}>{n}</option>)}
+      </select>
+    </Value>
   )
 }
 

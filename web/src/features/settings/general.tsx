@@ -5,17 +5,19 @@ import { useApi } from '@/lib/use-api'
 import { Card } from '@/components/ui/card'
 import { UploadLimit } from './upload-limit'
 import { Timezone } from './timezone'
+import { BuildDns } from './build-dns'
 import { Certificates } from './certificates'
 import { PanelPort } from './panel-port'
+import { FileFolders } from './file-folders'
 
-type Settings = { hostname: string; os: string; arch: string; dataDir: string; fileRoots: string[]; breachCheck: boolean }
+type Settings = { hostname: string; os: string; arch: string; dataDir: string; breachCheck: boolean }
 
 export function General() {
   const admin = useSession()?.role === 'admin'
   return (
     <>
       <Resources />
-      {admin ? <><PanelPort /><Timezone /><Certificates /><UploadLimit /><Installation /></> : <p className="text-xs text-slate-600">Details of the installation are visible to administrators.</p>}
+      {admin ? <><PanelPort /><Timezone /><BuildDns /><Certificates /><UploadLimit /><FileFolders /><Installation /></> : <p className="text-xs text-slate-600">Details of the installation are visible to administrators.</p>}
     </>
   )
 }
@@ -52,7 +54,6 @@ function Installation() {
     ['Operating system', data.os || 'unknown'],
     ['Architecture', data.arch],
     ['Data folder', data.dataDir],
-    ['File browser folders', data.fileRoots.join(', ')],
     ['Breached password check', data.breachCheck ? 'On' : 'Off'],
   ] : []
   return (

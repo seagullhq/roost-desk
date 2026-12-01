@@ -89,7 +89,7 @@ function ServicesStep({ onDone }: { onDone: () => void }) {
     <>
       <h1 className="text-base font-semibold text-slate-900">roost-desk · Main services</h1>
       <p className="text-xs text-slate-600">
-        The panel needs one web server (Caddy, nginx or Apache) and one container engine (Docker or Podman); Git is needed for services from a repository. Install each one now or later from Server Settings.
+        The panel needs one web server (Caddy, nginx, Apache or Traefik) and one container engine (Docker or Podman); Git is needed for services from a repository. Install each one now or later from Server Settings.
       </p>
       <EngineCard ready={<p role="status" className="text-xs text-emerald-700">The container engine, web server and Git are ready.</p>} />
       <Button size="md" variant="outline" onClick={onDone}>Continue to the panel</Button>

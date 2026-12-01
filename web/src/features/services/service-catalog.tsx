@@ -11,7 +11,7 @@ export type Choice = { id: string; group: Group; name: string; description: stri
 const lucide = (Icon: typeof Container) => <Icon size={24} aria-hidden="true" className="shrink-0 text-slate-600" />
 
 export const choices: Choice[] = [
-  { id: 'git', group: 'Your code', name: 'Git repository', description: 'Build and deploy a branch', icon: lucide(GitBranch), draft: { type: 'git' } },
+  { id: 'git', group: 'Your code', name: 'Git repository', description: 'Dockerfile, Compose file or Node.js, found in the repository', icon: lucide(GitBranch), draft: { type: 'git' } },
   { id: 'image', group: 'Your code', name: 'Docker image', description: 'One container from an image', icon: lucide(Container), draft: { type: 'docker', dockerMode: 'image' } },
   { id: 'compose', group: 'Your code', name: 'Docker Compose', description: 'Several containers from your file', icon: lucide(FileText), draft: { type: 'docker', dockerMode: 'compose' } },
   { id: 'static', group: 'Your code', name: 'Static site', description: 'Files served from a folder', icon: lucide(FileCode), draft: { type: 'static' } },

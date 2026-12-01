@@ -19,6 +19,10 @@ export type ServiceSpec = {
   branch?: string
   build?: 'dockerfile' | 'compose'
   file?: string
+  node?: string
+  start?: string
+  before?: string
+  persist?: string
   env?: string
   content?: string
 }
@@ -54,22 +58,32 @@ export type Draft = {
   // git
   repo: string
   branch: string
-  gitBuild: 'dockerfile' | 'compose'
+  // empty: detected from the repository at each deploy
+  gitBuild: '' | 'dockerfile' | 'compose'
   // empty: the default of the build
   gitFile: string
   // image, compose and git
   env: string
   // git: the file edited in the panel; empty: the one of the repository
   gitContent: string
+  // git, when the repository is a Node.js project: major version, empty to read it from package.json
+  nodeVersion: string
+  // git, when the repository is a Node.js project: start command, empty for the default
+  start: string
+  // git, when the repository is a Node.js project: command run before the start, empty for the default
+  before: string
+  // git, when the repository is a Node.js project: folder inside the container, kept between deploys
+  persist: string
 }
 
 export const emptyDraft: Draft = {
   type: 'git', name: '', project: '', domain: '', folder: '/srv/site',
   dockerMode: 'image', image: '', compose: 'services:\n  app:\n    image: nginx:alpine\n', expose: 'app',
-  port: '', template: templates[0].id, repo: '', branch: 'main', gitBuild: 'dockerfile', gitFile: '', env: '', gitContent: '',
+  port: '', template: templates[0].id, repo: '', branch: 'main', gitBuild: '', gitFile: '', env: '', gitContent: '',
+  nodeVersion: '', start: '', before: '', persist: '',
 }
 
-export type DraftErrors = Partial<Record<'name' | 'project' | 'domain' | 'folder' | 'image' | 'compose' | 'expose' | 'port' | 'repo' | 'branch' | 'gitFile' | 'env' | 'gitContent', string>>
+export type DraftErrors = Partial<Record<'name' | 'project' | 'domain' | 'folder' | 'image' | 'compose' | 'expose' | 'port' | 'repo' | 'branch' | 'gitFile' | 'env' | 'gitContent' | 'nodeVersion' | 'start' | 'before' | 'persist', string>>
 
 // the same rules of the server (internal/services/compose.go): keep them aligned
 const NAME = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/
@@ -79,6 +93,10 @@ const REPO = /^(https:\/\/[A-Za-z0-9][^\s/@]*(\/[^\s@]+)+|[A-Za-z0-9_][\w.-]*@[A
 const BRANCH = /^(?!.*\.\.)\w[\w./-]*$/
 // a path inside the repository
 const FILE = /^(?!(.*\/)?\.\.(\/|$))[\w.][\w./-]{0,199}$/
+// the same as the server: a major version
+const NODE = /^[1-9][0-9]$/
+// a folder inside the container: absolute, no dots
+const PERSIST = /^\/[A-Za-z0-9_][A-Za-z0-9_/-]{0,199}$/
 
 // git apps usually listen on 3000, web images on 80
 export const defaultPort = (d: Draft) => (d.type === 'git' ? '3000' : '80')
@@ -130,13 +148,18 @@ export function validateDraft(d: Draft, resources: Resource[]): DraftErrors {
     if (!REPO.test(d.repo.trim())) errors.repo = 'Use https://host/owner/repo (without credentials) or git@host:owner/repo.'
     if (!BRANCH.test(d.branch.trim())) errors.branch = 'Invalid branch name.'
     if (d.gitFile.trim() && !FILE.test(d.gitFile.trim())) errors.gitFile = 'A path inside the repository, without spaces.'
-    if (d.gitBuild === 'compose' && domain && !/^[A-Za-z0-9][\w.-]*$/.test(d.expose.trim())) errors.expose = 'Name of the Compose service that receives the domain.'
+    if (domain && d.expose.trim() && !/^[A-Za-z0-9][\w.-]*$/.test(d.expose.trim())) errors.expose = 'Name of the Compose service that receives the domain.'
   }
   if (d.type === 'docker' || d.type === 'git') {
     const bad = d.env.trim().split('\n').findIndex(l => l.trim() !== '' && !/^(#|[A-Za-z_]\w*=)/.test(l.trim()))
     if (bad >= 0) errors.env = `Line ${bad + 1}: use NAME=value.`
     else if (new TextEncoder().encode(d.env).length > 32 * 1024) errors.env = 'The variables are larger than 32 KB.'
   }
+  if (d.type === 'git' && d.nodeVersion && !NODE.test(d.nodeVersion)) errors.nodeVersion = 'A major version such as 26.'
+  if (d.type === 'git' && (d.start.trim().length > 512 || /[\r\n]/.test(d.start))) errors.start = 'One line, at most 512 characters.'
+  if (d.type === 'git' && (d.before.trim().length > 512 || /[\r\n]/.test(d.before))) errors.before = 'One line, at most 512 characters.'
+  if (d.type === 'git' && d.persist.trim() && !PERSIST.test(d.persist.trim())) errors.persist = 'An absolute path inside the container, such as /app/storage.'
+  if (d.type === 'git' && d.gitBuild === 'dockerfile' && /\.ya?ml$/i.test(d.gitFile.trim())) errors.gitFile = 'This is a Compose file: choose to build with a Compose file.'
   if (d.type === 'git' && new TextEncoder().encode(d.gitContent).length > 64 * 1024) errors.gitContent = 'The file is larger than 64 KB.'
   const port = Number(d.port || defaultPort(d))
   if ((d.type === 'docker' || d.type === 'git') && !(/^\d*$/.test(d.port) && port >= 1 && port <= 65535)) errors.port = 'Port between 1 and 65535.'
@@ -165,6 +188,10 @@ export function fromSpec(s: ServiceSpec): Draft {
     gitFile: s.file ?? '',
     env: s.env ?? '',
     gitContent: s.content ?? '',
+    nodeVersion: s.node ?? '',
+    start: s.start ?? '',
+    before: s.before ?? '',
+    persist: s.persist ?? '',
   }
 }
 
@@ -178,8 +205,13 @@ export function toSpec(d: Draft): ServiceSpec {
     case 'template': return { ...base, type: 'template', template: d.template }
     case 'git': {
       const content = d.gitContent.trim() ? { content: d.gitContent } : {}
-      const git = { ...base, ...env, ...content, type: 'git' as const, port, repo: d.repo.trim(), branch: d.branch.trim(), build: d.gitBuild, file: d.gitFile.trim() || defaultFile(d) }
-      return d.gitBuild === 'compose' ? { ...git, expose: d.expose.trim() } : git
+      // no build is sent unless it was chosen before: the server detects it from the repository
+      const node = d.nodeVersion ? { node: d.nodeVersion } : {}
+      const start = d.start.trim() ? { start: d.start.trim() } : {}
+      const before = d.before.trim() ? { before: d.before.trim() } : {}
+      const persist = d.persist.trim() ? { persist: d.persist.trim() } : {}
+      const git = { ...base, ...env, ...content, ...node, ...start, ...before, ...persist, type: 'git' as const, port, repo: d.repo.trim(), branch: d.branch.trim(), build: d.gitBuild || undefined, file: d.gitFile.trim() || undefined }
+      return d.expose.trim() ? { ...git, expose: d.expose.trim() } : git
     }
     case 'docker': return d.dockerMode === 'image'
       ? { ...base, ...env, type: 'image', port, image: d.image.trim() }

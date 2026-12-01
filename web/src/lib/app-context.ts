@@ -17,6 +17,7 @@ export type AppState = {
   // adds or removes a service from the dashboard of the current user
   pin: (r: Resource, pinned: boolean) => void
   pinProject: (p: Project, pinned: boolean) => void
+  setMain: (r: Resource, container: string) => void
 }
 
 export const AppContext = createContext<AppState | null>(null)

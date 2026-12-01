@@ -95,6 +95,49 @@ func (f *Firewall) Close(ctx context.Context, n int) error {
 	return nil
 }
 
+// AllowContainers lets the containers of Podman through UFW, which otherwise drops what
+// they send: forwarded traffic (denied by default, only ping passes) and the queries to the
+// DNS of their networks, which listens on the server. The rules are bound to the bridges of
+// the networks, so an address forged from outside doesn't match. Docker adds its own rules.
+// Without UFW or Podman there is nothing to do; rules that exist are left as they are.
+// Call it again after creating a network.
+func (f *Firewall) AllowContainers(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.allowContainers(ctx)
+}
+
+func (f *Firewall) allowContainers(ctx context.Context) error {
+	if !f.engine.Supported || f.engine.Run(ctx, io.Discard, "ufw", "version") != nil ||
+		f.engine.Run(ctx, io.Discard, "podman", "--version") != nil {
+		return nil
+	}
+	names, err := f.output(ctx, "podman", "network", "ls", "--format", "{{.Name}}")
+	if err != nil {
+		return fmt.Errorf("podman networks: %w", err)
+	}
+	args := append([]string{"network", "inspect", "--format", "{{.NetworkInterface}}"}, strings.Fields(names)...)
+	bridges, err := f.output(ctx, "podman", args...)
+	if err != nil {
+		return fmt.Errorf("podman networks: %w", err)
+	}
+	for _, bridge := range strings.Fields(bridges) {
+		// the bridges Podman names itself; macvlan networks use a card of the server
+		if !podmanBridge.MatchString(bridge) {
+			continue
+		}
+		if err := f.run(ctx, "ufw", "route", "allow", "in", "on", bridge); err != nil {
+			return err
+		}
+		if err := f.run(ctx, "ufw", "allow", "in", "on", bridge, "to", "any", "port", "53"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var podmanBridge = regexp.MustCompile(`^(cni-)?podman[0-9]+$`)
+
 type port struct {
 	Port int    `json:"port"`
 	Name string `json:"name"`
@@ -303,6 +346,9 @@ func (f *Firewall) enable(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := f.allowContainers(ctx); err != nil {
+		return err
+	}
 	if err := f.run(ctx, "systemd-run", "--collect", "--unit="+rollbackUnit, "--on-active="+strconv.Itoa(ConfirmSeconds)+"s",
 		"--timer-property=AccuracySec=1s", "/usr/sbin/ufw", "--force", "disable"); err != nil {
 		return fmt.Errorf("the automatic rollback could not be prepared, nothing was enabled: %w", err)
@@ -436,8 +482,17 @@ func (f *Firewall) serveDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		// ufw finds the rule without its comment
 		plain, _, _ := strings.Cut(body.Rule, " comment ")
-		return f.run(ctx, "ufw", append([]string{"--force", "delete"}, strings.Fields(plain)...)...)
+		return f.run(ctx, "ufw", deleteArgs(plain)...)
 	})
+}
+
+// deleteArgs removes a listed rule: for a forwarding rule "route" comes before "delete".
+func deleteArgs(rule string) []string {
+	words := strings.Fields(rule)
+	if len(words) > 0 && words[0] == "route" {
+		return append([]string{"--force", "route", "delete"}, words[1:]...)
+	}
+	return append([]string{"--force", "delete"}, words...)
 }
 
 // change runs one change at a time, to the end even if the browser leaves.

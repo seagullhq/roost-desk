@@ -226,7 +226,8 @@ func (m *Manager) serveSetCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the missing certificates are requested now
-	if name := m.engine.Proxy(r.Context()); body.Email != "" && webServers[name].unit != "" {
+	// Caddy obtains its certificates without the email
+	if name := m.engine.Proxy(r.Context()); body.Email != "" && name != "caddy" && name != "" {
 		m.jobs.Add(1)
 		go func() {
 			defer m.jobs.Done()

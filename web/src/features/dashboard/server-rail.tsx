@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Box, Cpu, HardDrive, MemoryStick } from 'lucide-react'
+import { Box, Cpu, Globe, HardDrive, MemoryStick } from 'lucide-react'
 import type { StatsView } from './server-stats'
 
 // right panel from xl (sticky). Below xl the modules go after the content, in the same order.
@@ -18,6 +18,7 @@ export function ServerStatsSection({ stats: serverStats, running, total }: { sta
     { icon: MemoryStick, label: 'RAM', value: serverStats.ram.value, foot: serverStats.ram.foot },
     { icon: HardDrive, label: 'Disk', value: serverStats.disk.value, foot: serverStats.disk.foot },
     { icon: Box, label: 'Active services', value: `${running} / ${total}`, foot: 'running' },
+    { icon: Globe, label: 'Time zone', value: serverStats.timezone.value, foot: serverStats.timezone.foot },
   ]
   return (
     <section aria-labelledby="server-title" className="hidden xl:block">

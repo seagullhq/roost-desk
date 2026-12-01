@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+	"time"
+	_ "time/tzdata"
 )
 
 func TestParseCPU(t *testing.T) {
@@ -56,5 +58,18 @@ func TestParseMem(t *testing.T) {
 	}
 	if _, err := parseMem(""); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestServerZone(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, ok := namedZone("", now); ok {
+		t.Fatal("no chosen zone must leave the one of the server")
+	}
+	if z := serverZone("../usr/share/zoneinfo/Europe/Rome", now); z != (zone{"Europe/Rome", 3600}) {
+		t.Fatalf("got %+v", z)
+	}
+	if z := serverZone("", now); z != (zone{"UTC", 0}) {
+		t.Fatalf("got %+v", z)
 	}
 }

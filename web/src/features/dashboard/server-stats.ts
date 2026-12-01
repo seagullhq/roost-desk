@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { sessionExpired } from '@/lib/auth'
 
 type Usage = { used: number; total: number }
-type ServerStats = { cpu: number; cores: number; ram: Usage; disk: Usage }
+type ServerStats = { cpu: number; cores: number; ram: Usage; disk: Usage; timezone: { name: string; offset: number } }
 
-export type StatsView = Record<'cpu' | 'ram' | 'disk', { value: string; foot: string }>
+export type StatsView = Record<'cpu' | 'ram' | 'disk' | 'timezone', { value: string; foot: string }>
 
 const REFRESH_MS = 5000
 
@@ -14,15 +14,23 @@ function usageView({ used, total }: Usage) {
   return { value: `${gb(used)} / ${gb(total)} GB`, foot: `${Math.round((100 * used) / total)}% used` }
 }
 
+// seconds east of UTC, as "UTC+05:30"
+function utcOffset(seconds: number) {
+  const minutes = Math.abs(seconds) / 60
+  const two = (n: number) => String(Math.floor(n)).padStart(2, '0')
+  return `UTC${seconds < 0 ? '-' : '+'}${two(minutes / 60)}:${two(minutes % 60)}`
+}
+
 export function toView(s: ServerStats | null): StatsView {
   if (!s) {
     const empty = { value: '—', foot: 'unavailable' }
-    return { cpu: empty, ram: empty, disk: empty }
+    return { cpu: empty, ram: empty, disk: empty, timezone: empty }
   }
   return {
     cpu: { value: `${s.cpu.toFixed(1)}%`, foot: `${s.cores} vCPU` },
     ram: usageView(s.ram),
     disk: usageView(s.disk),
+    timezone: { value: s.timezone.name, foot: utcOffset(s.timezone.offset) },
   }
 }
 

@@ -21,6 +21,14 @@ The panel uses plain HTTP, so passwords and the session cookie are not encrypted
 
 The service runs as `root` to manage the container engine. Actions that change the server are limited to panel administrators; some pages also run read-only commands (engine and software detection) for every user. Moving the privileged work to a separate agent, apart from the web server, is still the safer design.
 
+## File browser
+
+Every user of the panel can read, change and delete the files of the [listed folders](usage.md#file-browser) as root. A user who can change a site or a script in them can run code with the rights of whatever executes it, so give accounts only to people trusted with the server until roles exist. Paths are confined with `os.Root`; `.ssh` and the data of the panel are never opened. Mounts inside a listed folder are followed, including when the trash is emptied.
+
+## Database manager
+
+`/db` is for panel administrators, who then sign in with a user of the database; its grants are the real limit, so prefer a user with only what is needed. The password is kept in memory for the session (30 minutes without use). The panel connects over the container network of the server without TLS. As everywhere in the panel, use it only over HTTPS or an SSH tunnel.
+
 ## Network
 
 The server listens on every interface, on port 8080 unless another one is chosen. Close the port in the firewall and reach the panel through an SSH tunnel. Open problems are listed in [known issues](known-issues.md).

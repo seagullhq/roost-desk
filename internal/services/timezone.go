@@ -17,6 +17,15 @@ type timezoneSettings struct {
 	Timezone string `json:"timezone"` // IANA name; empty: the one of the server
 }
 
+// Timezone is the name of the zone chosen for the panel; empty: none.
+func (m *Manager) Timezone() string {
+	_, name, err := m.location()
+	if err != nil {
+		log.Println("timezone:", err)
+	}
+	return name
+}
+
 // location returns the zone of the panel, and its name if one was chosen.
 func (m *Manager) location() (*time.Location, string, error) {
 	var name string

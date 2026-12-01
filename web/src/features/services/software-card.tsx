@@ -22,7 +22,7 @@ function state(s: Software): { text: string; tone: Tone } {
 
 const productName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
 const isEngine = (s: Software) => s.name === 'Docker' || s.name === 'Podman'
-const isProxy = (s: Software) => ['Caddy', 'nginx', 'Apache'].includes(s.name)
+const isProxy = (s: Software) => ['Caddy', 'nginx', 'Apache', 'Traefik'].includes(s.name)
 const listClass = 'divide-y divide-slate-100 rounded-md border border-slate-200'
 
 export function SoftwareCard() {

@@ -71,7 +71,7 @@ func TestExtraRoots(t *testing.T) {
 		if _, err := r.Cookie("admin"); err != nil {
 			return nil
 		}
-		return []Root{{"shop / data", volume}}
+		return []Root{{"shop / data", volume, "shop"}}
 	}
 	admin := &http.Cookie{Name: "admin", Value: "1"}
 

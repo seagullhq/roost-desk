@@ -49,3 +49,12 @@ it('opens the sub-services of a service made of several containers', async () =>
   expect(parts[0].textContent).toContain('db')
   expect(parts[0].textContent).toContain('Stopped')
 })
+
+it('opens the sign in page of a database, as a service or inside one', async () => {
+  show({ ...service, id: 'blog', containers: [{ name: 'db', state: 'running', image: 'docker.io/library/mariadb:11' }] })
+  await userEvent.setup().click(screen.getByRole('button', { name: /sub-service/ }))
+  expect(screen.getByRole('link', { name: /Open database db/ }).getAttribute('href')).toBe('/db/blog/db')
+  cleanup()
+  show({ ...service, id: 'pg', name: 'pg', kind: 'database', sourceType: 'template', template: 'postgres' })
+  expect(screen.getByRole('link', { name: /Open database pg/ }).getAttribute('href')).toBe('/db/pg/app')
+})

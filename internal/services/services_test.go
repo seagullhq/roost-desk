@@ -152,7 +152,7 @@ func TestServiceLifecycle(t *testing.T) {
 	spec := `{"type":"template","template":"wordpress","name":"blog","domain":"blog.example.com"}`
 	do(403, "POST", "/api/services", spec, bob)
 	// a web server is required even without a domain
-	fake.fail = "caddy version|nginx -v|apache2ctl -v"
+	fake.fail = "caddy version|nginx -v|apache2ctl -v|traefik version"
 	do(503, "POST", "/api/services", `{"type":"image","image":"nginx","port":80,"name":"web"}`, admin)
 	fake.fail = ""
 	do(202, "POST", "/api/services", spec, admin)
@@ -173,6 +173,10 @@ func TestServiceLifecycle(t *testing.T) {
 	if list := do(200, "GET", "/api/services", "", admin); !strings.Contains(list, `"status":"stopped"`) {
 		t.Fatal(list)
 	}
+	// the generated files have a fixed main container; only administrators choose one
+	do(403, "PUT", "/api/services/blog/main", `{"container":"db"}`, bob)
+	do(400, "PUT", "/api/services/blog/main", `{"container":"db"}`, admin)
+	do(404, "PUT", "/api/services/zz/main", `{"container":"db"}`, admin)
 	fake.ps = ""
 	route, _ := os.ReadFile(filepath.Join(m.caddyDir, routesFile))
 	if !strings.Contains(string(route), "blog.example.com") {

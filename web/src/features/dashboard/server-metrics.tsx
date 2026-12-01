@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Box, ChevronDown, Cpu, HardDrive, MemoryStick } from 'lucide-react'
+import { Box, ChevronDown, Cpu, Globe, HardDrive, MemoryStick } from 'lucide-react'
 import type { StatsView } from './server-stats'
 import { cn } from '@/lib/cn'
 
@@ -24,11 +24,12 @@ export function ServerMetrics({ stats: serverStats, running, total, className }:
         <ChevronDown size={16} aria-hidden="true" className={`size-4 shrink-0 text-slate-500 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div id={detailsId} className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-slate-200 pt-2 text-[13px] md:grid-cols-4">
+        <div id={detailsId} className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-slate-200 pt-2 text-[13px] md:grid-cols-5">
           <Item icon={Cpu} label="CPU" value={serverStats.cpu.value} foot={serverStats.cpu.foot} />
           <Item icon={MemoryStick} label="RAM" value={serverStats.ram.value} foot={serverStats.ram.foot} />
           <Item icon={HardDrive} label="Disk" value={serverStats.disk.value} foot={serverStats.disk.foot} />
           <Item icon={Box} label="Active services" value={`${running} / ${total}`} foot="running" />
+          <Item icon={Globe} label="Time zone" value={serverStats.timezone.value} foot={serverStats.timezone.foot} />
         </div>
       )}
     </section>

@@ -3,7 +3,7 @@ import { failure, sessionExpired } from '@/lib/auth'
 import { templates, type ServiceSpec } from './new-service'
 
 // services of the server, as returned by /api/services
-export type ApiService = ServiceSpec & { id: string; projectId?: number; pinned?: number; status: Resource['status']; error: string; containers?: Resource['containers'] }
+export type ApiService = ServiceSpec & { id: string; projectId?: number; pinned?: number; status: Resource['status']; error: string; containers?: Resource['containers']; databases?: Resource['containers']; main?: string; mainChosen?: string; canChooseMain?: boolean }
 export type ServiceDetail = ApiService & { secrets: Record<string, string>; host: string; deployLog: string; logs: string }
 export type EngineState = { supported: boolean; engine: string; proxy: string; git: boolean; installing: boolean; error: string; log: string }
 export type ServiceAction = 'deploy' | 'start' | 'stop' | 'restart' | 'delete'
@@ -21,7 +21,7 @@ export function toResource(s: ApiService): Resource {
     id: s.id, name: s.name, project: s.project, projectId: s.projectId, pinned: s.pinned,
     kind: template?.kind ?? 'app', sourceType: s.type, source,
     domain: s.domain || 'internal', port: String(s.port || '—'),
-    status: s.status, template: s.template, error: s.error, containers: s.containers,
+    status: s.status, template: s.template, error: s.error, containers: s.containers, databases: s.databases, main: s.main, canChooseMain: s.canChooseMain,
   }
 }
 
@@ -33,6 +33,10 @@ async function post(url: string, body: unknown) {
 }
 
 export const createService = async (spec: ServiceSpec): Promise<{ id: string }> => (await post('/api/services', spec)).json()
+
+// what a repository would build, before the service exists
+export type Inspection = { build: '' | 'dockerfile' | 'compose' | 'node'; file: string; node: string; start: string; before: string }
+export const inspectRepo = async (repo: string, branch: string): Promise<Inspection> => (await post('/api/services/inspect', { repo, branch })).json()
 export async function updateService(id: string, spec: ServiceSpec) {
   const res = await fetch(`/api/services/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spec) })
   if (res.status === 401) sessionExpired()
@@ -66,3 +70,5 @@ export const moveService = (id: string, projectId: number) => change('PUT', `/ap
 const setPin = (url: string, pinned: boolean) => change(pinned ? 'PUT' : 'DELETE', url)
 export const pinService = (id: string, pinned: boolean) => setPin(`/api/services/${encodeURIComponent(id)}/pin`, pinned)
 export const pinProject = (id: number, pinned: boolean) => setPin(`/api/projects/${id}/pin`, pinned)
+// empty: back to the automatic choice
+export const setMainContainer = (id: string, container: string) => change('PUT', `/api/services/${encodeURIComponent(id)}/main`, { container })

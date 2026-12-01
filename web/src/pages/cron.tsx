@@ -165,7 +165,7 @@ function JobForm({ draft, setDraft, onSave, onCancel }: FormProps) {
                 if (draft.service === r.id && draft.container && !subs.includes(draft.container)) subs.push(draft.container)
                 return (
                   <optgroup key={r.id} label={r.name}>
-                    <option value={`${r.id}/`}>{r.name} (main)</option>
+                    {(r.main !== '' || (draft.service === r.id && !draft.container)) && <option value={`${r.id}/`}>{r.name} (main)</option>}
                     {subs.map(name => <option key={name} value={`${r.id}/${name}`}>{r.name} › {name}</option>)}
                   </optgroup>
                 )

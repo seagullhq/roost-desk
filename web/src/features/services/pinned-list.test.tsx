@@ -15,7 +15,7 @@ it('lists only the pinned services, in pin order, and reports other failures', a
   const [first, second, third] = initialResources
   const state: AppState = {
     resources: [{ ...first, pinned: 2 }, { ...second, pinned: 1 }, { ...third, status: 'failed' }],
-    projects: [], loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(),
+    projects: [], loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(), setMain: vi.fn(),
   }
   // pins are for every user, not only administrators
   render(
@@ -39,7 +39,7 @@ it('shows a pinned project with its services, each once', async () => {
   const state: AppState = {
     // the first is pinned too: it stays inside its project
     resources: [{ ...first, projectId: 1, pinned: 1 }, { ...second, projectId: 1, status: 'failed' }],
-    projects: [shop], loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(),
+    projects: [shop], loading: false, loadError: '', reload: vi.fn(), run: vi.fn(), remove: vi.fn(), requestDeploy: vi.fn(), pin: vi.fn(), pinProject: vi.fn(), setMain: vi.fn(),
   }
   render(
     <SessionContext.Provider value={{ name: 'x', role: 'user' }}>

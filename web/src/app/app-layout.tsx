@@ -7,7 +7,7 @@ import { useApi } from '@/lib/use-api'
 import { useSession } from '@/lib/auth'
 import { NotificationsDialog } from '@/features/notifications/notifications'
 import { markRead, type Notifications } from '@/features/notifications/api'
-import { pinProject, pinService, serviceAction, toResource, type ApiService, type ServiceAction } from '@/features/services/api'
+import { pinProject, pinService, setMainContainer, serviceAction, toResource, type ApiService, type ServiceAction } from '@/features/services/api'
 import { usePins } from '@/features/services/use-pins'
 import { readCollapsed, writeCollapsed } from './sidebar-state'
 import { useIsMobile } from './use-is-mobile'
@@ -90,7 +90,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return
       const key = e.key.toLowerCase()
-      if (key === 'k') {
+      // the code editor keeps its own shortcuts, such as Ctrl+Shift+K
+      if (key === 'k' && !e.shiftKey && !e.defaultPrevented) {
         e.preventDefault()
         setPaletteOpen(v => !v)
       } else if (key === 'b' && !isEditable(e.target)) {
@@ -274,6 +275,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <AppContext value={{
             resources, run, pin,
             projects: folders, pinProject: pinFolder,
+            setMain: (r, container) => {
+              setMainContainer(r.id, container).then(services.reload, (e: Error) => window.alert(`Failed to change the main service of ${r.name}: ${e.message}`))
+            },
             loading: !services.data && !services.error, loadError: services.error, reload: () => { services.reload(); projects.reload() },
             remove: r => act(r, 'delete'),
             requestDeploy: setPending,

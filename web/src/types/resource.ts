@@ -19,6 +19,12 @@ export type Resource = {
   template?: string
   // sub-services: the containers besides the main one; none before the first deploy
   containers?: Container[]
+  // database servers among the containers; a database template has none, it is one
+  databases?: Container[]
+  // main container; empty if none is recognised
+  main?: string
+  // the user can choose which container is the main one
+  canChooseMain?: boolean
   // why the last operation failed
   error?: string
 }

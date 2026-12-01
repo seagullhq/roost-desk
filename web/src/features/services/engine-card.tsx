@@ -6,7 +6,7 @@ import { BrandIcon } from '@/components/ui/brand-icon'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
-const names = { docker: 'Docker', podman: 'Podman', caddy: 'Caddy', nginx: 'nginx', apache: 'Apache', postfix: 'Postfix', ufw: 'UFW', git: 'Git' }
+const names = { docker: 'Docker', podman: 'Podman', caddy: 'Caddy', nginx: 'nginx', apache: 'Apache', traefik: 'Traefik', postfix: 'Postfix', ufw: 'UFW', git: 'Git' }
 
 export type InstallTarget = keyof typeof names
 
@@ -69,10 +69,10 @@ export function EngineCard({ ready = null }: { ready?: ReactNode }) {
           {!data.proxy && (
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 font-semibold">{data.engine ? '' : '2. '}Web server: choose only one</legend>
-              <p>Caddy, nginx <strong>or</strong> Apache routes the domains. Caddy handles HTTPS by itself; the others use certbot.</p>
+              <p>Caddy, nginx, Apache <strong>or</strong> Traefik routes the domains. Caddy and Traefik handle HTTPS by themselves; nginx and Apache use certbot.</p>
               {admin && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {(['caddy', 'nginx', 'apache'] as const).map(w => (
+                  {(['caddy', 'traefik', 'nginx', 'apache'] as const).map(w => (
                     <Button key={w} size="md" variant="outline" onClick={() => choose(w)}><BrandIcon brand={w} />Install {names[w]}</Button>
                   ))}
                 </div>

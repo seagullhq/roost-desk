@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -114,6 +115,7 @@ var proxies = []struct{ name, unit, bin, flag string }{
 	{"caddy", "caddy", "caddy", "version"},
 	{"nginx", "nginx", "nginx", "-v"},
 	{"apache", "apache2", "apache2ctl", "-v"},
+	{"traefik", "traefik", "traefik", "version"},
 }
 
 // Proxy returns the web server in use: the first installed one that is running, else
@@ -191,13 +193,45 @@ func (e *Engine) hasGit(ctx context.Context) bool {
 	return e.Supported && e.Run(ctx, io.Discard, "git", "--version") == nil
 }
 
-// installSteps lists the commands that install git, Caddy, or an engine with Compose.
+// traefikVersion is the Traefik release installed on the server.
+const traefikVersion = "3.8.0"
+
+// traefikUnit runs Traefik as root, which the other web servers do too. Its configuration
+// is written with the first routes, in /etc/traefik.
+const traefikUnit = `[Unit]
+Description=Traefik, managed by roost-desk
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/traefik --configFile=/etc/traefik/traefik.yml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// installSteps lists the commands that install git, a web server, or an engine with Compose.
 func installSteps(distro, name string) ([][]string, error) {
 	if name == "git" && (distro == "ubuntu" || distro == "debian") {
 		return [][]string{
 			{"apt-get", "update"},
 			{"apt-get", "install", "-y", "git"},
 		}, nil
+	}
+	if name == "traefik" && (distro == "ubuntu" || distro == "debian") {
+		// no package: the binary of the GitHub release, checked against the release's checksums.
+		// It is not enabled here: the routes of the services configure and start it.
+		if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+			return nil, fmt.Errorf("Traefik has no release for %s", runtime.GOARCH)
+		}
+		v := "traefik_v" + traefikVersion
+		base := "https://github.com/traefik/traefik/releases/download/v" + traefikVersion + "/"
+		archive := v + "_linux_" + runtime.GOARCH + ".tar.gz"
+		script := "cd /var/tmp && curl -fsSLO " + base + archive + " && curl -fsSLO " + base + v + "_checksums.txt" +
+			" && sha256sum --ignore-missing -c " + v + "_checksums.txt && tar -xzf " + archive + " traefik" +
+			" && install -m 0755 traefik /usr/local/bin/traefik && cat > /etc/systemd/system/traefik.service <<'EOF'\n" + traefikUnit + "EOF\n"
+		return [][]string{{"sh", "-c", script}, {"systemctl", "daemon-reload"}}, nil
 	}
 	if distro == "ubuntu" || distro == "debian" {
 		var web, unit string
@@ -212,7 +246,7 @@ func installSteps(distro, name string) ([][]string, error) {
 		if web != "" {
 			install := []string{"apt-get", "install", "-y", web}
 			// the others obtain certificates by themselves
-			if name != "caddy" {
+			if name == "nginx" || name == "apache" {
 				install = append(install, "certbot")
 			}
 			steps := [][]string{{"apt-get", "update"}, install}
@@ -309,14 +343,15 @@ func (e *Engine) install(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Git is already installed", http.StatusConflict)
 			return
 		}
-	} else if body.Engine == "caddy" || body.Engine == "nginx" || body.Engine == "apache" {
+	} else if body.Engine == "caddy" || body.Engine == "nginx" || body.Engine == "apache" || body.Engine == "traefik" {
 		installed := e.InstalledProxies(r.Context())
 		if slices.Contains(installed, body.Engine) {
 			http.Error(w, "this web server is already installed", http.StatusConflict)
 			return
 		}
 		// they would compete for the same ports: switching is a separate choice
-		if len(installed) > 0 {
+		// Traefik starts only when it is switched to, so it needs no stopping
+		if len(installed) > 0 && body.Engine != "traefik" {
 			steps = keepStopped(steps, ProxyUnit(body.Engine))
 		}
 		// the Caddy container of earlier versions would keep ports 80 and 443 busy

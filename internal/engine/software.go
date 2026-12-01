@@ -30,6 +30,7 @@ var softwareList = []struct {
 	// nginx prints its version on the error output, captured too
 	{name: "nginx", unit: "nginx", version: []string{"nginx", "-v"}},
 	{name: "Apache", unit: "apache2", version: []string{"apache2ctl", "-v"}},
+	{name: "Traefik", unit: "traefik", version: []string{"traefik", "version"}},
 	{name: "Postfix", unit: "postfix", version: []string{"postconf", "-d", "mail_version"}},
 	{name: "UFW", version: []string{"ufw", "version"}},
 	{name: "Git", version: []string{"git", "--version"}},

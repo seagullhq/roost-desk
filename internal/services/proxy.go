@@ -85,6 +85,9 @@ func (m *Manager) updateProxy(ctx context.Context, out io.Writer, bin string) er
 // writeRoutes configures a web server and reloads it, starting it if stopped. The
 // caller holds proxyMu.
 func (m *Manager) writeRoutes(ctx context.Context, out io.Writer, bin, name string) error {
+	if name == "traefik" {
+		return m.updateTraefik(ctx, out)
+	}
 	if webServers[name].unit != "" {
 		return m.updateWebServer(ctx, out, name)
 	}

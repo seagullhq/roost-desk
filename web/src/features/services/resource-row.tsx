@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'wouter'
-import { ChevronDown, Container as ContainerIcon, CornerDownRight, ExternalLink, FileCode, FileText, FolderInput, GitBranch, Pin, Play, RotateCw, Square, TriangleAlert } from 'lucide-react'
+import { ChevronDown, Container as ContainerIcon, CornerDownRight, ExternalLink, FileCode, FileText, FolderInput, FolderOpen, GitBranch, Pin, Play, RotateCw, Square, TriangleAlert } from 'lucide-react'
 import type { Container, Resource, ResourceAction, SourceType, Status } from '@/types/resource'
 import { useSession } from '@/lib/auth'
 import { Badge, type Tone } from '@/components/ui/badge'
@@ -8,6 +8,8 @@ import { BrandIcon, type Brand } from '@/components/ui/brand-icon'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { focusRing } from '@/components/ui/focus'
+import { canOpen, OpenDatabase } from '@/features/databases/open-database'
+import { hasFiles, serviceFilesHref } from './has-files'
 
 export const statusLabel: Record<Status, string> = { running: 'Running', building: 'Working', stopped: 'Stopped', failed: 'Failed' }
 export const statusTone: Record<Status, Tone> = { running: 'success', building: 'warning', stopped: 'neutral', failed: 'danger' }
@@ -22,6 +24,8 @@ type Props = {
   onAction: (a: ResourceAction) => void
   onMove?: () => void
   onPin?: (pinned: boolean) => void
+  // makes a sub-service the main one
+  onMain?: (container: string) => void
   // listed under its project: the name isn't repeated
   grouped?: boolean
 }
@@ -30,7 +34,7 @@ const columns = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 g
 const brands: Brand[] = ['mariadb', 'postgres', 'redis', 'wordpress', 'ghost', 'uptime-kuma']
 
 // A container of a service, besides the main one. Actions are on the whole service.
-function SubService({ container: c }: { container: Container }) {
+function SubService({ container: c, database, onMain }: { container: Container; database?: ReactNode; onMain?: () => void }) {
   // "docker.io/library/mariadb:11" is a mariadb
   const image = c.image.split('/').pop()!.split(/[:@]/)[0]
   const brand = brands.find(b => b === image)
@@ -50,13 +54,16 @@ function SubService({ container: c }: { container: Container }) {
         </Badge>
       </span>
       <p className="col-span-2 col-start-2 truncate text-xs text-slate-700 @3xl:col-span-1 @3xl:col-start-auto">Internal only</p>
-      <span className="hidden @3xl:block @3xl:min-w-64" />
+      <div className={`col-span-3 items-center justify-end gap-1.5 @3xl:col-span-1 @3xl:flex @3xl:min-w-72 ${onMain || database ? 'flex' : 'hidden'}`}>
+        {database}
+        {onMain && <Button size="md" aria-label={`Set ${c.name} as the main service`} onClick={onMain}>Set as main</Button>}
+      </div>
     </li>
   )
 }
 
 // One service of the list. Narrow containers stack it, wide ones align it in columns.
-export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, onPin, grouped }: Props) {
+export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, onPin, onMain, grouped }: Props) {
   // stop and restart interrupt the service: asked first
   const [asking, setAsking] = useState<'stop' | 'restart' | null>(null)
   const source: SourceType = r.sourceType ?? (r.kind === 'app' ? 'git' : 'image')
@@ -70,6 +77,9 @@ export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, o
   const subId = useId()
   const parts = r.containers ?? []
   const stopped = parts.filter(c => c.state !== 'running').length
+  // the service is itself a database: a database template, or its main container is one
+  const database = r.template === 'postgres' || r.template === 'mariadb' ? 'app'
+    : r.databases?.find(d => d.name === r.main && canOpen(d.image))?.name
 
   return (
     <li className={columns}>
@@ -110,7 +120,7 @@ export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, o
         {!grouped && r.project && <p className="truncate text-slate-500">{r.project}</p>}
       </div>
 
-      <div className="col-span-3 flex items-center justify-end gap-1.5 @3xl:col-span-1 @3xl:min-w-64">
+      <div className="col-span-3 flex items-center justify-end gap-1.5 @3xl:col-span-1 @3xl:min-w-72">
         {/* for every user: pins are personal. The name stays, aria-pressed tells the state */}
         {onPin && (
           <Button className="mr-2" aria-pressed={Boolean(r.pinned)} aria-label={`Pin ${r.name} to dashboard`}
@@ -124,7 +134,14 @@ export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, o
             ? <Button variant="outline" disabled={working} aria-label={`Start ${r.name}`} title="Start" onClick={() => onAction('start')}><Play size={14} aria-hidden="true" /></Button>
             : <Button variant="outline" disabled={working} aria-label={`Stop ${r.name}`} title="Stop" onClick={() => setAsking('stop')}><Square size={14} aria-hidden="true" /></Button>}
           <Button variant="outline" disabled={working} aria-label={`Restart ${r.name}`} title="Restart" onClick={() => setAsking('restart')}><RotateCw size={14} aria-hidden="true" /></Button>
+          {hasFiles(r) && (
+            <Link href={serviceFilesHref(r)} aria-label={`Files of ${r.name}`} title="Files"
+              className={`inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 md:size-8 ${focusRing}`}>
+              <FolderOpen size={14} aria-hidden="true" />
+            </Link>
+          )}
         </>)}
+        {admin && database && <OpenDatabase service={r.id} container={database} name={r.name} compact />}
         {canDeploy
           ? <Button variant="outline" size="md" className="min-w-20" onClick={onDeploy} aria-label={`Deploy ${r.name}`}>Deploy</Button>
           : <Button variant="outline" size="md" className="min-w-20" onClick={onOpen} aria-label={`${admin ? 'Manage' : 'Open'} ${r.name}`}>{admin ? 'Manage' : 'Open'}</Button>}
@@ -140,7 +157,9 @@ export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, o
       {open && (
         // the same columns of the row, so the cells stay aligned
         <ul id={subId} aria-label={`Sub-services of ${r.name}`} className="col-span-full -mx-3 -mb-3 divide-y divide-slate-100 border-t border-slate-100 bg-slate-50 @3xl:-mx-4">
-          {parts.map(c => <SubService key={`${c.name} ${c.image}`} container={c} />)}
+          {parts.map((c, i) => <SubService key={`${c.name} ${i}`} container={c}
+            database={admin && canOpen(c.image) ? <OpenDatabase service={r.id} container={c.name} name={c.name} /> : undefined}
+            onMain={admin && r.canChooseMain && onMain ? () => onMain(c.name) : undefined} />)}
         </ul>
       )}
 

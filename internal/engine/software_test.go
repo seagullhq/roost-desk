@@ -34,6 +34,7 @@ func TestInspectSoftware(t *testing.T) {
 		{Name: "Caddy", Installed: true, Version: "v2.9.1", Service: "inactive"},
 		{Name: "nginx"},
 		{Name: "Apache"},
+		{Name: "Traefik"},
 		{Name: "Postfix"},
 		{Name: "UFW"},
 		{Name: "Git"},

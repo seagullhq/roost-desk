@@ -8,8 +8,8 @@ The goal is one panel for both worlds: classic hosting management (sites, domain
 
 Speed, low weight and performance are the main focus of the project. A control panel should leave the server's resources to the apps it manages.
 
-- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Direct third-party modules: the embedded SQLite driver and `golang.org/x/crypto`.
-- **Small payload:** about 80 KB for the whole web app with Brotli.
+- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Few direct third-party modules: SQLite, PostgreSQL and MariaDB/MySQL drivers (all pure Go), WebSocket and pseudo-terminal for the terminal, and `golang.org/x`.
+- **Small payload:** with Brotli, about 112 KB to open the panel and 427 KB for the whole web app; the code editor and the terminal load only when used.
 - **No runtime compression cost:** assets are compressed at build time (Brotli q11, gzip q9).
 - **Aggressive caching:** hashed assets are served as immutable.
 - **Lean UI runtime:** [`@tanstack/redact`](https://www.npmjs.com/package/@tanstack/redact) and few dependencies.
@@ -28,8 +28,9 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 | Deploy history and rollback | Coolify, Dokploy | Not implemented |
 | Command palette and keyboard shortcuts | | Working |
 | Databases | | Database and cache services, created from templates |
+| Database manager ([details](docs/usage.md#database-manager)) | phpMyAdmin, Prisma Studio | Tables, rows and SQL for PostgreSQL, MariaDB and MySQL |
 | First setup, login, users and roles ([details](docs/usage.md#first-setup-and-users)) | | Working |
-| File browser ([details](docs/usage.md#file-browser)) | Plesk | Read-only |
+| File browser ([details](docs/usage.md#file-browser)) | Plesk | Browse, code editor, upload, trash |
 | Monitoring (CPU and RAM of the last hour, uptime, load) and system logs ([details](docs/usage.md#monitoring-and-logs)) | Plesk | Read-only, Linux only |
 | Backups and snapshots | Copies of services and of the panel, with restore | Implemented |
 | Terminal | Shell on the server or inside a service (xterm.js) | Implemented |
@@ -39,8 +40,8 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 
 ## Stack
 
-- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. Serves precompressed assets (Brotli, gzip) with SPA fallback.
-- **Web:** React, TypeScript, Vite, Tailwind CSS.
+- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. [`pgx`](https://github.com/jackc/pgx) and [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) for the database manager, [`coder/websocket`](https://github.com/coder/websocket) and [`creack/pty`](https://github.com/creack/pty) for the terminal. Serves precompressed assets (Brotli, gzip) with SPA fallback.
+- **Web:** React, TypeScript, Vite, Tailwind CSS; CodeMirror for the editor, xterm.js for the terminal.
 
 ## Quick start
 

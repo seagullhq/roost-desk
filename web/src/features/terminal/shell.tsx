@@ -54,7 +54,7 @@ export function Shell({ service: fixed }: { service?: Resource }) {
                 {!fixed && <option value="">Server (as root)</option>}
                 {offered.map(r => (
                   <optgroup key={r.id} label={r.name}>
-                    <option value={`${r.id}/`}>{r.name} (main)</option>
+                    {r.main !== '' && <option value={`${r.id}/`}>{r.name} (main)</option>}
                     {(r.containers ?? []).map(c => <option key={c.name} value={`${r.id}/${c.name}`}>{r.name} › {c.name}</option>)}
                   </optgroup>
                 ))}

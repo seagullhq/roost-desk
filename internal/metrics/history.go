@@ -94,13 +94,23 @@ func (h *History) Serve(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, out)
 }
 
-// ServeStats returns the current usage of the server.
-func ServeStats(w http.ResponseWriter, r *http.Request) {
+// ServeStats returns the current usage of the server. chosen gives the time zone
+// set in the panel, which wins over the one of the server; empty: none.
+func ServeStats(chosen func() string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		serveStats(w, chosen())
+	}
+}
+
+func serveStats(w http.ResponseWriter, chosen string) {
 	s, err := readStats()
 	if err != nil {
 		log.Println("server stats:", err)
 		http.Error(w, "server stats unavailable", http.StatusServiceUnavailable)
 		return
+	}
+	if z, ok := namedZone(chosen, time.Now()); ok {
+		s.Zone = z
 	}
 	// empty if unknown: the header then shows no name
 	name, _ := os.Hostname()

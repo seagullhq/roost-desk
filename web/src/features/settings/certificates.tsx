@@ -29,7 +29,7 @@ export function Certificates() {
   }
 
   return (
-    <Card title="HTTPS certificates" description="For nginx and Apache: certbot requests a Let's Encrypt certificate for each domain with this email. Saving it accepts the Let's Encrypt terms of service. Caddy doesn't need it.">
+    <Card title="HTTPS certificates" description="For nginx and Apache: certbot requests a Let's Encrypt certificate for each domain with this email. For Traefik: this email opens its Let's Encrypt account. Saving it accepts the Let's Encrypt terms of service. Caddy doesn't need it.">
       {error ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert" className="text-xs text-red-700">{error}</p>

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type usage struct {
@@ -18,6 +19,36 @@ type serverStats struct {
 	Cores int     `json:"cores"`
 	RAM   usage   `json:"ram"`  // bytes
 	Disk  usage   `json:"disk"` // bytes: used on local filesystems, total of the physical disks
+	Zone  zone    `json:"timezone"`
+}
+
+// zone is the time zone shown: the one chosen in the panel, else the one of the server.
+type zone struct {
+	Name   string `json:"name"`   // IANA name, or the abbreviation when unknown
+	Offset int    `json:"offset"` // seconds east of UTC, now
+}
+
+// namedZone is the zone of an IANA name; false if the name is empty or unknown.
+func namedZone(name string, now time.Time) (zone, bool) {
+	loc, err := time.LoadLocation(name)
+	if name == "" || err != nil {
+		return zone{}, false
+	}
+	_, offset := now.In(loc).Zone()
+	return zone{name, offset}, true
+}
+
+// serverZone reads the name from the target of /etc/localtime, so a change made
+// while the panel runs shows too.
+func serverZone(localtime string, now time.Time) zone {
+	if _, name, ok := strings.Cut(localtime, "zoneinfo/"); ok {
+		if z, ok := namedZone(name, now); ok {
+			return z
+		}
+	}
+	// a copied file instead of a link: only what the process loaded at start
+	abbr, offset := now.Zone()
+	return zone{abbr, offset}
 }
 
 // parseCPU reads the aggregate "cpu" line of /proc/stat.

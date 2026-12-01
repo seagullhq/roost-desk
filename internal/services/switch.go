@@ -45,7 +45,8 @@ func (m *Manager) switchProxy(ctx context.Context, out io.Writer, bin, name stri
 	m.proxyMu.Lock()
 	defer m.proxyMu.Unlock()
 	previous := m.engine.Proxy(ctx)
-	if name != "caddy" && m.engine.Run(ctx, io.Discard, "certbot", "--version") != nil {
+	// only nginx and Apache use certbot
+	if (name == "nginx" || name == "apache") && m.engine.Run(ctx, io.Discard, "certbot", "--version") != nil {
 		if err := m.engine.Run(ctx, out, "apt-get", "install", "-y", "certbot"); err != nil {
 			return fmt.Errorf("install certbot: %w", err)
 		}
@@ -60,8 +61,11 @@ func (m *Manager) switchProxy(ctx context.Context, out io.Writer, bin, name stri
 			}
 		}
 		unit := engine.ProxyUnit(name)
-		if err := m.engine.Run(ctx, out, "systemctl", "unmask", unit); err != nil {
-			return err
+		// only the units stopped by the installation are masked
+		if name != "traefik" {
+			if err := m.engine.Run(ctx, out, "systemctl", "unmask", unit); err != nil {
+				return err
+			}
 		}
 		// writing the routes also starts it
 		if err := m.writeRoutes(ctx, out, bin, name); err != nil {

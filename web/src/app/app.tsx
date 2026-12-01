@@ -1,4 +1,5 @@
-import { Route, Switch } from 'wouter'
+import { Route, Switch, useLocation } from 'wouter'
+import DatabaseManager from '@/pages/db'
 import { AppLayout } from './app-layout'
 import Dashboard from '@/pages/dashboard'
 import Services from '@/pages/services'
@@ -7,6 +8,7 @@ import NewService, { EditService } from '@/pages/new-service'
 import Domains from '@/pages/domains'
 import Databases from '@/pages/databases'
 import Files from '@/pages/files'
+import FileEditor from '@/pages/file-editor'
 import Backups from '@/pages/backups'
 import Cron from '@/pages/cron'
 import TerminalPage from '@/pages/terminal'
@@ -18,6 +20,9 @@ import Profile from '@/pages/profile'
 import NotFound from '@/pages/not-found'
 
 export default function App() {
+  // the database manager is a page of its own, outside the panel
+  const [path] = useLocation()
+  if (path === '/db' || path.startsWith('/db/')) return <DatabaseManager />
   return (
     <AppLayout>
       <Switch>
@@ -29,6 +34,7 @@ export default function App() {
         <Route path="/domains" component={Domains} />
         <Route path="/databases" component={Databases} />
         <Route path="/files" component={Files} />
+        <Route path="/files/edit" component={FileEditor} />
         <Route path="/backups" component={Backups} />
         <Route path="/cron" component={Cron} />
         <Route path="/terminal" component={TerminalPage} />

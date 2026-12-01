@@ -18,7 +18,7 @@ type Props = {
 }
 
 export function ResourceList({ include, actions }: Props) {
-  const { resources, projects, reload, loading, loadError, run, requestDeploy, pin, pinProject } = useApp()
+  const { resources, projects, reload, loading, loadError, run, requestDeploy, pin, pinProject, setMain } = useApp()
   const [, navigate] = useLocation()
   const admin = useSession()?.role === 'admin'
   const [search, setSearch] = useState('')
@@ -56,6 +56,7 @@ export function ResourceList({ include, actions }: Props) {
             onDeploy={() => requestDeploy(r)}
             onAction={(a: ResourceAction) => run(r, a)}
             onPin={on => pin(r, on)}
+            onMain={c => setMain(r, c)}
             onMove={() => setChange({ kind: 'move', service: r })}
           />
         ))}

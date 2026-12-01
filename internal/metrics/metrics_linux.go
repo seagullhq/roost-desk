@@ -34,6 +34,9 @@ func readSystem() (uptime float64, load [3]float64, err error) {
 
 func readStats() (serverStats, error) {
 	s := serverStats{Cores: runtime.NumCPU()}
+	// not a link: empty, and serverZone falls back
+	localtime, _ := os.Readlink("/etc/localtime")
+	s.Zone = serverZone(localtime, time.Now())
 
 	// CPU usage is a rate: it needs two samples
 	busy1, total1, err := readCPU()
