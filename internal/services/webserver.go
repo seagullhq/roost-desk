@@ -412,6 +412,19 @@ func (m *Manager) requestCertificates(ctx context.Context, out io.Writer, name s
 		m.notify("HTTPS certificates", "/settings", err)
 		return nil
 	}
+	// a web server installed without the panel may come without it
+	if err := m.ensureCertbot(ctx, out); err != nil {
+		fmt.Fprintln(out, "warning:", err)
+		repeated := true
+		for _, d := range missing {
+			repeated = m.setCertificateError(d, err) && repeated
+		}
+		// once, until it succeeds or is retried
+		if !repeated {
+			m.notify("HTTPS certificates", "/domains", err)
+		}
+		return nil
+	}
 	obtained := false
 	for _, d := range missing {
 		args := []string{"certonly", "--non-interactive", "--agree-tos", "--email", settings.Email,
@@ -449,6 +462,17 @@ func (m *Manager) requestCertificates(ctx context.Context, out io.Writer, name s
 		return nil
 	}
 	return m.configureWebServer(ctx, out, name)
+}
+
+// ensureCertbot installs certbot if the server lacks it.
+func (m *Manager) ensureCertbot(ctx context.Context, out io.Writer) error {
+	if m.engine.Run(ctx, io.Discard, "certbot", "--version") == nil {
+		return nil
+	}
+	if err := m.engine.Run(ctx, out, "apt-get", "install", "-y", "certbot"); err != nil {
+		return fmt.Errorf("certbot is not installed, and its installation failed: %w", err)
+	}
+	return nil
 }
 
 func (m *Manager) certificateEmail() (string, error) { return m.setting("certificate_email") }

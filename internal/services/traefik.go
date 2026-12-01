@@ -202,7 +202,7 @@ func traefikCertificates(file string) (map[string]bool, error) {
 var traefikSettle = 2 * time.Second
 
 // updateTraefik writes the configuration and restarts Traefik, which starts it if it is
-// stopped. Traefik has no command to check a configuration without running it, so the
+// stopped, and enables it, since the installation leaves it disabled. Traefik has no command to check a configuration without running it, so the
 // restart is checked instead: if Traefik stops, the previous files come back.
 // ponytail: a bad dynamic route does not stop Traefik; it is only reported in journalctl -u traefik.
 func (m *Manager) updateTraefik(ctx context.Context, out io.Writer) error {
@@ -269,6 +269,10 @@ func (m *Manager) updateTraefik(ctx context.Context, out io.Writer) error {
 	}
 	if err := m.engine.Run(ctx, io.Discard, "systemctl", "is-active", "--quiet", "traefik"); err != nil {
 		return back(errors.New("Traefik stopped with the new configuration: see journalctl -u traefik"))
+	}
+	// it must start at boot too
+	if err := m.engine.Run(ctx, out, "systemctl", "enable", "traefik"); err != nil {
+		return fmt.Errorf("enable Traefik: %w", err)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@
 | Page | Content |
 |---|---|
 | [Using the panel](usage.md) | First setup, users, services, files, monitoring |
+| [Domains and SSL](domains.md) | Domains, certificates, how to test them |
 | [Security](security.md) | Root access, login, sessions, network |
 | [Configuration](configuration.md) | Environment variables, paths, ports |
 | [Development](development.md) | Requirements, commands, tests |

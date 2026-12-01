@@ -10,7 +10,7 @@ sudo journalctl -u roost-desk | grep 'setup code' | tail -1
 
 Open the panel, enter the code and create the administrator. The code changes at every restart until the first user exists. Further users are managed in **Server Settings**; each user changes their own password in **My profile**, from the user menu.
 
-After the administrator, the setup offers to install the main services: Docker or Podman, a web server (Caddy, nginx or Apache), and Git if it is missing. Each one is installed only when you choose it. Automatic installation works on Ubuntu and Debian. The step can be skipped: anything required that is still missing can be installed later from **Server Settings**.
+After the administrator, the setup offers to install the main services: Docker or Podman, a web server (Caddy, nginx, Apache or Traefik), and Git if it is missing. Each one is installed only when you choose it. Automatic installation works on Ubuntu and Debian. The step can be skipped: anything required that is still missing can be installed later from **Server Settings**.
 
 | Role | Can do |
 |---|---|
@@ -90,7 +90,7 @@ The page of a Compose service (written in the panel or from a repository) lets a
 
 Private repositories need an SSH key of the `root` user already accepted by the host.
 
-**Server Settings** has three sections: **General** (resources, uptime and, for administrators, the details of the installation), **Software** and **Users** (administrators). **Software** lists what is installed (Docker, Podman, Caddy, nginx, Apache, Postfix, UFW, Git), with versions and service states. Administrators get an **Install** button next to what is missing; once an engine is ready, the other one is not offered. The list is split into **Required** (one engine and one web server, with how many are ready) and **Optional** (Git). Required software that is missing has an amber icon and label, and a highlighted **Install** button.
+**Server Settings** has three sections: **General** (resources, uptime and, for administrators, the details of the installation), **Software** and **Users** (administrators). **Software** lists what is installed (Docker, Podman, Caddy, nginx, Apache, Traefik, Postfix, UFW, Git), with versions and service states. Administrators get an **Install** button next to what is missing; once an engine is ready, the other one is not offered. The list is split into **Required** (one engine and one web server, with how many are ready) and **Optional** (Postfix, UFW, Git). Required software that is missing has an amber icon and label, and a highlighted **Install** button.
 
 ## Backups and snapshots
 

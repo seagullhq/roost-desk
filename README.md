@@ -8,8 +8,8 @@ The goal is one panel for both worlds: classic hosting management (sites, domain
 
 Speed, low weight and performance are the main focus of the project. A control panel should leave the server's resources to the apps it manages.
 
-- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Few direct third-party modules: SQLite, PostgreSQL and MariaDB/MySQL drivers (all pure Go), WebSocket and pseudo-terminal for the terminal, and `golang.org/x`.
-- **Small payload:** with Brotli, about 112 KB to open the panel and 427 KB for the whole web app; the code editor and the terminal load only when used.
+- **One file to run:** a single Go binary with the web app inside; the release build for servers is static. Few direct third-party modules: SQLite, PostgreSQL and MariaDB/MySQL drivers (all pure Go), WebSocket and pseudo-terminal for the terminal, [`lego`](https://github.com/go-acme/lego) for certificates validated through the DNS, and `golang.org/x`.
+- **Small payload:** with Brotli, about 120 KB to open the panel and 434 KB for the whole web app; the code editor and the terminal load only when used.
 - **No runtime compression cost:** assets are compressed at build time (Brotli q11, gzip q9).
 - **Aggressive caching:** hashed assets are served as immutable.
 - **Lean UI runtime:** [`@tanstack/redact`](https://www.npmjs.com/package/@tanstack/redact) and few dependencies.

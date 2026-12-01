@@ -26,7 +26,7 @@ func TestWebServers(t *testing.T) {
 		defer db.Close()
 		db.SetMaxOpenConns(1)
 		var calls []string
-		reject := false
+		reject, noCertbot := false, true
 		var m *Manager
 		run := func(_ context.Context, _ io.Writer, bin string, args ...string) error {
 			calls = append(calls, bin+" "+strings.Join(args, " "))
@@ -35,6 +35,12 @@ func TestWebServers(t *testing.T) {
 				return errors.New("not installed")
 			case bin == web.check[0] && args[0] == web.check[1] && reject:
 				return errors.New("bad")
+			case bin == "certbot" && args[0] == "--version":
+				if noCertbot {
+					return errors.New("not found")
+				}
+			case bin == "apt-get" && noCertbot:
+				return errors.New("no network")
 			case bin == "certbot":
 				// domains can change while it runs
 				if !m.proxyMu.TryLock() {
@@ -71,6 +77,13 @@ func TestWebServers(t *testing.T) {
 			t.Fatal(name, first)
 		}
 		db.Exec(`INSERT INTO settings (name, value) VALUES ('certificate_email', 'me@example.com')`)
+		// without certbot, and unable to install it, that is the reported reason
+		update()
+		if got := m.certificateError(Site{Domain: "a.example.com"}); !strings.Contains(got, "certbot is not installed") ||
+			!slices.Contains(calls, "apt-get install -y certbot") {
+			t.Fatal(name, got, calls)
+		}
+		noCertbot = false
 		secured := update()
 		if !strings.Contains(secured, "443") || !strings.Contains(secured, "privkey.pem") || !strings.Contains(secured, "https://") {
 			t.Fatal(name, secured, calls)

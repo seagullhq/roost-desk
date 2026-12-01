@@ -73,6 +73,11 @@ func TestInstallSteps(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	// the download needs curl and the certificates of the authorities
+	if steps, err := installSteps("debian", "traefik"); err == nil &&
+		(len(steps) < 3 || strings.Join(steps[1], " ") != "apt-get install -y curl ca-certificates" || steps[2][0] != "sh") {
+		t.Error(steps)
+	}
 	if _, err := installSteps("fedora", "docker"); err == nil {
 		t.Error("fedora accepted")
 	}

@@ -17,7 +17,7 @@ task build      # build the roost-desk binary
 task clean      # remove build output
 ```
 
-> Run locally, the panel is a real panel: as `root` on Linux it can install packages and change the Caddy configuration. Try system features in a [test VM](vm.md).
+> Run locally, the panel is a real panel: as `root` on Linux it can install packages, change the configuration of web servers, Postfix and the firewall, request and delete certificates, manage containers and system services, run commands and edit files. Try system features in a [test VM](vm.md).
 
 Go commands work without a web build: by default the server reads `web/dist` from the working directory (run it from the project root; without a build the API works and pages answer 404).
 

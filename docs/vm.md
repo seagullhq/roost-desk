@@ -18,7 +18,7 @@ If the VM is ARM (for example on Apple Silicon), change `GOARCH=amd64` to `GOARC
 
 ## Linux distributions
 
-These are the distributions commonly recommended for a VPS. None of them has been tested with roost-desk yet. The panel installs software (Docker, Podman, Caddy, Git) **only on Ubuntu and Debian**; elsewhere it must be installed by hand.
+These are the distributions commonly recommended for a VPS. None of them has been tested with roost-desk yet. The panel installs software (Docker, Podman, Caddy, nginx, Apache, Traefik, Postfix, UFW, Git) **only on Ubuntu and Debian**; elsewhere it must be installed by hand.
 
 | Distribution | Role in the project | Notes |
 |---|---|---|
@@ -46,7 +46,7 @@ Create it with your tool and install the distribution (Ubuntu Server 26.04 LTS b
 Networking depends on the tool:
 
 - **Bridged or host-reachable network** (the usual choice with Hyper-V, VMware, libvirt, Incus, Multipass): use the VM's IP address (`hostname -I` inside the VM).
-- **NAT** (VirtualBox default): forward host port 2222 to guest port 22, and host port 8080 to guest port 8080.
+- **NAT** (VirtualBox default): forward host port 2222 to guest port 22, and host port 8080 to guest port 8080. For [domain tests](domains.md), also forward host ports 80 and 443 to guest ports 80 and 443, and use `127.0.0.1` as the address of the VM on your machine. The host ports must be free, and your system may require administrator rights for ports below 1024. With other host ports, add the port to the URL; redirects to HTTPS or `www` do not keep it.
 
 ### 2. Note the SSH address
 

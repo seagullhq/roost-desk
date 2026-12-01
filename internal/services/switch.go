@@ -54,9 +54,9 @@ func (m *Manager) useProxy(ctx context.Context, out io.Writer, bin, name string)
 	defer m.proxyMu.Unlock()
 	previous := m.engine.Proxy(ctx)
 	// only nginx and Apache use certbot
-	if (name == "nginx" || name == "apache") && m.engine.Run(ctx, io.Discard, "certbot", "--version") != nil {
-		if err := m.engine.Run(ctx, out, "apt-get", "install", "-y", "certbot"); err != nil {
-			return fmt.Errorf("install certbot: %w", err)
+	if name == "nginx" || name == "apache" {
+		if err := m.ensureCertbot(ctx, out); err != nil {
+			return err
 		}
 	}
 	use := func(name string) error {

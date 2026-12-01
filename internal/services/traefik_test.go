@@ -54,10 +54,13 @@ func TestTraefikRollsBack(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	traefikSettle = 0
-	stopped := false
+	stopped, enabled := false, false
 	run := func(_ context.Context, _ io.Writer, bin string, args ...string) error {
 		if bin == "systemctl" && len(args) == 3 && args[0] == "is-active" && stopped {
 			return errors.New("inactive")
+		}
+		if bin == "systemctl" && strings.Join(args, " ") == "enable traefik" {
+			enabled = true
 		}
 		return nil
 	}
@@ -72,6 +75,10 @@ func TestTraefikRollsBack(t *testing.T) {
 	if err := m.updateTraefik(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	if !enabled {
+		t.Fatal("Traefik not enabled: it would not start at boot")
+	}
+	enabled = false
 	before, _ := os.ReadFile(m.traefikDynamic())
 
 	if _, err := db.Exec(`INSERT INTO services (id, spec, secrets) VALUES ('b', '{"domain":"b.example.com","hostPort":20002}', '{}')`); err != nil {
@@ -80,6 +87,9 @@ func TestTraefikRollsBack(t *testing.T) {
 	stopped = true
 	if err := m.updateTraefik(context.Background(), io.Discard); err == nil {
 		t.Fatal("stopped Traefik accepted")
+	}
+	if enabled {
+		t.Error("stopped Traefik enabled")
 	}
 	after, _ := os.ReadFile(m.traefikDynamic())
 	if string(after) != string(before) {

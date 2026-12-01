@@ -33,7 +33,26 @@ Static and PHP sites:
 
 - The folder is an absolute path without quotes or symbols such as `$ ; { } * ? [ ] # % \`. The user of the web server (`www-data`, or `caddy`) must be able to read it.
 - nginx and Apache never serve hidden files such as `.env` and `.git`, except `.well-known`. Apache ignores `.htaccess` files: every missing path of a PHP site goes to `index.php`.
-- PHP needs a running php-fpm, as `127.0.0.1:9000` or `unix//run/php/php-fpm.sock`, which sees the files at the same path. The user of the web server must be able to open the socket. For Apache the panel enables the modules it needs, such as `proxy_fcgi` and `proxy_hcheck`, and restarts Apache when one was not enabled.
+- PHP needs a running php-fpm (see [Install php-fpm](#install-php-fpm)), as `127.0.0.1:9000` or `unix//run/php/php-fpm.sock`, which sees the files at the same path. The user of the web server must be able to open the socket. For Apache the panel enables the modules it needs, such as `proxy_fcgi` and `proxy_hcheck`, and restarts Apache when one was not enabled.
+
+#### Install php-fpm
+
+The panel does not install PHP. On Ubuntu and Debian:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y php-fpm
+ls -l /run/php/
+```
+
+The packages listen on a Unix socket named after the PHP version, such as `/run/php/php8.3-fpm.sock`, and keep `/run/php/php-fpm.sock` as a link to it. Enter `unix//run/php/php-fpm.sock` in the site, or the versioned path if several PHP versions are installed and you want a specific one. The service is named after the version too, for example `php8.3-fpm`.
+
+By default only the user and group `www-data` can open the socket. This suits nginx and Apache. For Caddy, add its user to that group, which also gives Caddy access to the files of that group, then restart it:
+
+```sh
+sudo usermod -aG www-data caddy
+sudo systemctl restart caddy
+```
 
 ### Unused certbot certificates
 
@@ -158,6 +177,8 @@ To go to production, turn **Staging** off and save, then replace the staging cer
 
 Set the **Certificate email** in **Server Settings**, **General**. nginx, Apache and Traefik request no certificate without it; Caddy receives it too.
 
+nginx and Apache need certbot. The panel installs it with them. If it is missing, for example because the web server was installed outside the panel, the panel runs `apt-get install -y certbot` before requesting a certificate. If that fails, the domain reports `certbot is not installed`: install it by hand, then press **Retry certificate**.
+
 Caddy retries a failed request by itself. For nginx and Apache the panel asks certbot again at the next deploy or domain change, when the certificate settings are saved, and with **Retry certificate**.
 
 ```sh
@@ -199,6 +220,7 @@ Requests through the DNS are logged by the panel (`sudo journalctl -u roost-desk
 | Name does not resolve | DNS record or `/etc/hosts` |
 | Connection refused or timeout | Web server running, ports 80 and 443 open |
 | 502 or 503 | Service running, and its port is the one the application listens on |
+| `certbot is not installed` | `sudo apt-get update && sudo apt-get install -y certbot`, then **Retry certificate** |
 | No certificate | DNS points to this server, port 80 reachable, certificate email set; also check for an `AAAA` record pointing elsewhere |
 | DNS request fails | Permissions of the token, and that it covers the zone of every domain |
 | Rate limit error | Wait, and use staging meanwhile |
