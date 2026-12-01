@@ -2,15 +2,17 @@
 
 ## Installation
 
-On an Ubuntu or Debian server with systemd, run the install script from a source checkout:
+On an Ubuntu or Debian server with systemd (x86_64 or arm64), copy `install.sh` to the server and run:
 
 ```sh
 sudo sh install.sh
 ```
 
-The script builds the binary if it is missing or older than the sources. This needs Go, Node.js and pnpm on the server. To install without them, build the binary elsewhere (the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk` and `install.sh` to one folder on the server, and run the same command there.
+The script installs the needed packages with `apt`, downloads the sources, Go, Node.js and pnpm into `/var/cache/roost-desk-build`, builds the panel and installs it. The Go and Node.js of the system are not touched. It takes the `main` branch; for another branch or tag run `sudo ROOST_REF=<branch> sh install.sh`.
 
-Run it again after an update of the sources, or with a new binary, to upgrade: the data stays, and the previous binary comes back if the new one does not start.
+In a source checkout the script builds that checkout instead. To install without building, run `sudo sh install.sh <path to the binary>`, or keep `install.sh` and a `roost-desk` binary in one folder outside a checkout.
+
+Run it again to upgrade: the data stays, and the previous binary comes back if the new one does not start.
 
 ## First setup and users
 
