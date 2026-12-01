@@ -8,7 +8,7 @@ On an Ubuntu or Debian server with systemd, run the install script from a source
 sudo sh install.sh
 ```
 
-The script builds the binary if it is missing or older than the sources. This needs Go, Node.js and pnpm on the server. To install without them, build the binary elsewhere (the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk`, `roost-desk.service` and `install.sh` to one folder on the server, and run the same command there.
+The script builds the binary if it is missing or older than the sources. This needs Go, Node.js and pnpm on the server. To install without them, build the binary elsewhere (the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk` and `install.sh` to one folder on the server, and run the same command there.
 
 Run it again after an update of the sources, or with a new binary, to upgrade: the data stays, and the previous binary comes back if the new one does not start.
 

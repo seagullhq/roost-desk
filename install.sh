@@ -53,9 +53,36 @@ CGO_ENABLED=0 GOOS=linux go build -tags embed -o roost-desk ./cmd/roost-desk
 EOF
 }
 
+# the unit of roost-desk.service, for when that file is not next to this script:
+# keep the two the same
+default_unit() {
+	cat <<'EOF'
+[Unit]
+Description=roost-desk
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/roost-desk
+ExecStart=/opt/roost-desk/roost-desk
+Restart=on-failure
+# stop only the panel: Podman keeps a monitor process of every container in this
+# unit, and killing the whole group would hang the stop and take the services down
+KillMode=process
+# root: the panel installs the container engine and manages containers
+User=root
+# database and service files, kept across deploys in /var/lib/roost-desk
+StateDirectory=roost-desk
+StateDirectoryMode=0700
+# optional settings, e.g. ROOST_ROOTS
+EnvironmentFile=-/etc/roost-desk.env
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
 [ "$(id -u)" -eq 0 ] || fail "run as root: sudo sh install.sh"
 [ -d /run/systemd/system ] || fail "systemd is required"
-[ -f "$unit" ] || fail "missing $unit"
 # a given path is installed as it is
 if [ $# -eq 0 ] && [ -f "$here/go.mod" ] && outdated; then
 	build
@@ -71,7 +98,14 @@ if [ -f "$target" ]; then
 	cp -p "$target" "$target.old"
 fi
 mv -f "$target.new" "$target"
-install -m 0644 "$unit" /etc/systemd/system/roost-desk.service
+installed=/etc/systemd/system/roost-desk.service
+if [ -f "$unit" ]; then
+	install -m 0644 "$unit" "$installed"
+elif [ ! -f "$installed" ]; then
+	# an installed unit stays: it may have local changes
+	default_unit >"$installed"
+	chmod 0644 "$installed"
+fi
 
 systemctl daemon-reload
 systemctl enable roost-desk
