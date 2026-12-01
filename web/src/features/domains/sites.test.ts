@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site } from './sites'
-import { initialResources } from '@/testing/fixtures'
+import { defaultSite, parseCaddyfile, toCaddyfile, toSite, validate, type Draft, saveOrder } from './sites'
 
-const base = (over: Partial<Site>): Site => ({ ...defaultSite('service', 'a'), domain: 'a.it', upstream: 'api:8080', ...over })
+const base = (over: Partial<Draft>): Draft => ({ ...defaultSite('service', 'a'), domain: 'a.it', serviceId: 'api', upstream: 'api:8080', ...over })
 
 describe('sites', () => {
   it('generates a block per type with the expected directives', () => {
@@ -39,7 +38,7 @@ describe('sites', () => {
   it('validates domain, duplicates, ports and folders', () => {
     expect(validate(base({ domain: 'a..it' }), []).domain).toMatch(/Invalid domain/)
     expect(validate(base({ domain: 'x.it', id: 'z' }), [base({ domain: 'X.it', id: 'y' })]).domain).toMatch(/already assigned/)
-    expect(validate(base({ upstream: 'api:70000' }), []).upstream).toMatch(/Invalid destination/)
+    expect(validate(base({ serviceId: '' }), []).serviceId).toMatch(/Choose/)
     expect(validate(defaultSite('static', 's', 's.it'), []).root).toBeUndefined()
     expect(validate({ ...defaultSite('static', 's', 's.it'), root: 'relative' }, []).root).toMatch(/absolute/)
     expect(validate({ ...defaultSite('php', 'p', 'p.it'), phpUpstream: 'unix//run/php.sock' }, []).phpUpstream).toBeUndefined()
@@ -54,15 +53,15 @@ describe('sites', () => {
     const text = toCaddyfile(sites)
     const parsed = parseCaddyfile(text, sites)
     expect(parsed.errors).toEqual([])
-    expect(parsed.sites.map(s => ({ ...s, id: '' }))).toEqual(sites.map(s => ({ ...s, id: '' })))
+    expect(parsed.sites).toEqual(sites)
     expect(toCaddyfile(parsed.sites)).toBe(text)
   })
 
   it('keeps unknown directives as raw lines', () => {
     const text = 'site.it {\n\treverse_proxy api:8080\n\tlog\n\theader /x {\n\t\tX-Foo bar\n\t}\n}\n'
-    const { sites, errors } = parseCaddyfile(text)
+    const { sites, errors } = parseCaddyfile(text, [], [base({ domain: 'site.it' })])
     expect(errors).toEqual([])
-    expect(sites[0].type).toBe('service')
+    expect(sites[0].kind).toBe('service')
     expect(sites[0].extra).toEqual(['log', 'header /x {', '\tX-Foo bar', '}'])
     expect(toCaddyfile(sites)).toContain('\tlog\n\theader /x {\n\t\tX-Foo bar\n\t}')
   })
@@ -72,9 +71,45 @@ describe('sites', () => {
     expect(parseCaddyfile('reverse_proxy x:1\n').errors).toEqual(['Line 1: expected "domain {"'])
   })
 
-  it('creates a site for each public resource', () => {
-    const sites = initialSites(initialResources)
-    expect(sites.length).toBe(initialResources.filter(r => r.domain !== 'internal').length)
-    expect(sites.every(s => s.type === 'service')).toBe(true)
+  it('keeps what the text cannot express, also across a rename', () => {
+    const sites = [base({ domain: 'api.it', id: '1', orig: 'api.it', certificate: 3, forceHttps: false, www: 'to-www', hsts: true })]
+    const { sites: parsed, errors } = parseCaddyfile(toCaddyfile(sites).replace('api.it', 'new.it'), sites)
+    expect(errors).toEqual([])
+    expect(toSite(parsed[0])).toEqual({ ...toSite(sites[0]), domain: 'new.it' })
+    expect(parsed[0].orig).toBe('api.it')
+  })
+
+  it('refuses to rename or redirect the domain of a service', () => {
+    const sites = [base({ domain: 'api.it', primary: true })]
+    expect(parseCaddyfile(toCaddyfile(sites).replace('api.it', 'new.it'), sites).errors[0]).toMatch(/service form/)
+    expect(parseCaddyfile(toCaddyfile(sites).replace('api:8080', 'db:1'), sites).errors[0]).toMatch(/destination/)
+  })
+
+  it('refuses a service block with an unknown destination', () => {
+    expect(parseCaddyfile('x.it {\n\treverse_proxy x:1\n}\n').errors[0]).toMatch(/unknown destination/)
+  })
+})
+
+describe('saveOrder', () => {
+  const saved = (domain: string): Draft => ({ ...defaultSite('static', domain, domain), orig: domain })
+  const renamed = (from: string, to: string): Draft => ({ ...saved(from), domain: to })
+  const before = ['a.com', 'b.com'].map(saved)
+
+  it('renames first the site that frees a name', () => {
+    const added = defaultSite('static', 'new', 'a.com')
+    const { order, cycle } = saveOrder([added, renamed('a.com', 'b.com'), renamed('b.com', 'c.com')], before)
+    expect(order.map(s => s.domain)).toEqual(['c.com', 'b.com', 'a.com'])
+    expect(cycle).toEqual([])
+  })
+
+  it('counts the redirected name', () => {
+    const takes: Draft = { ...renamed('a.com', 'x.com'), www: 'to-www' }
+    const frees = saveOrder([takes, renamed('www.x.com', 'z.com')], [saved('a.com'), saved('www.x.com')])
+    expect(frees.order.map(s => s.domain)).toEqual(['z.com', 'x.com'])
+  })
+
+  it('reports a swap', () => {
+    const { cycle } = saveOrder([renamed('a.com', 'B.com'), renamed('b.com', 'a.com'), defaultSite('static', 'n', 'n.com')], before)
+    expect(cycle).toEqual(['B.com', 'a.com'])
   })
 })

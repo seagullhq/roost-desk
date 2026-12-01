@@ -51,9 +51,9 @@ describe('routes', () => {
     expect(host.textContent).not.toContain('Page not found')
   })
 
-  it('says that the domains page is only a preview', async () => {
+  it('keeps the domains page for administrators', async () => {
     open('/domains')
-    await vi.waitFor(() => expect(host.textContent).toContain('not connected to the server'))
+    await vi.waitFor(() => expect(host.textContent).toContain('administrators only'))
   })
 
   it('goes from the catalog to the form of the choice', async () => {

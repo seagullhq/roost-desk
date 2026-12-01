@@ -7,11 +7,10 @@ From a code review of 28 November 2026. "Reproduced" means a test showed it; the
 | Priority | Problem | Where | Fix idea |
 |---|---|---|---|
 | High | Deleting a service and creating the same name before the deletion ends removes the new service's files (reproduced) | `internal/services/services.go` | Refuse creation while the id is busy |
-| High | A domain that Caddy rejects is saved anyway and blocks every later proxy update (rejection reproduced) | `internal/services` | Validate routes before saving; skip the offending one |
+| Low | Traefik routes can't be checked before saving, so a rejected one is saved and only logged | `internal/services/traefik.go` | Check `journalctl -u traefik` |
 | High | A restart during an installation or deploy kills it silently; an interrupted `apt` needs manual repair | `cmd/roost-desk`, `engine`, `services` | Graceful shutdown, mark jobs as interrupted |
 | High | A stopped engine looks not installed, so a second one can be installed over it | `internal/engine` | Check the version command, report "not ready" |
-| High | One failed poll shows "Service not found" and discards Domains edits | `web/src/lib/use-api.ts` | Keep the last data on errors |
-| High | Fixed element ids give confirmation dialogs the wrong accessible description | `web/src/components/ui/confirm-dialog.tsx` | `useId` |
+| High | One failed poll shows "Service not found" | `web/src/lib/use-api.ts` | Keep the last data on errors |
 | Medium | Command timeouts don't end commands whose children keep the output open (reproduced) | `internal/engine` | `cmd.WaitDelay` |
 | Medium | Password checks run one at a time and the breach lookup holds the same lock, so logins can stall | `internal/auth` | Bounded queue; look up outside the lock |
 | Medium | The breach check is skipped if the client disconnects (reproduced) | `internal/auth/auth.go` | `context.WithoutCancel` |
@@ -39,7 +38,8 @@ From a code review of 28 November 2026. "Reproduced" means a test showed it; the
 - Database backup and versioned migrations
 - Continuous integration
 - Releases, version number, production install and upgrade
-- Applying the Domains page to Caddy; server settings
+- Server settings
+- DNS providers other than Cloudflare for DNS certificates
 - Remote backups
 - Integration tests in a VM
 - A license, `SECURITY.md`, `CONTRIBUTING.md`

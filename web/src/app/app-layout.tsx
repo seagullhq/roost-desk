@@ -13,6 +13,8 @@ import { readCollapsed, writeCollapsed } from './sidebar-state'
 import { useIsMobile } from './use-is-mobile'
 import { isEditable } from './keyboard'
 import { AppContext } from '@/lib/app-context'
+import { CertifiedContext, certifiedDomains } from '@/lib/certified'
+import type { DomainStatus } from '@/features/domains/api'
 import { Sidebar } from '@/components/layout/sidebar'
 import { CommandPalette, type PaletteGroup } from '@/components/layout/command-palette'
 import { AppHeader } from '@/components/layout/app-header'
@@ -51,6 +53,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const notifications = useApi<Notifications>(admin ? '/api/notifications' : '/api/session', 5000)
   const events = admin && Array.isArray(notifications.data?.items) ? notifications.data : null
   const unread = events?.unread ?? 0
+  // domains that have a certificate: their links use HTTPS. Only administrators can ask
+  const certificates = useApi<DomainStatus[]>(admin ? '/api/domains/status' : '', 60_000)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -272,6 +276,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           {/* on every page: without an engine and Caddy the panel can't run services.
               Not in Server Settings: its software list has the install buttons */}
           {path !== '/settings/software' && <EngineNotice />}
+          <CertifiedContext value={certifiedDomains(certificates.data)}>
           <AppContext value={{
             resources, run, pin,
             projects: folders, pinProject: pinFolder,
@@ -284,6 +289,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           }}>
             {children}
           </AppContext>
+          </CertifiedContext>
         </main>
       </div>
 

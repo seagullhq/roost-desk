@@ -36,6 +36,12 @@ func TestWebServers(t *testing.T) {
 			case bin == web.check[0] && args[0] == web.check[1] && reject:
 				return errors.New("bad")
 			case bin == "certbot":
+				// domains can change while it runs
+				if !m.proxyMu.TryLock() {
+					t.Error("proxy locked during certbot")
+				} else {
+					m.proxyMu.Unlock()
+				}
 				d := args[slices.Index(args, "--domain")+1]
 				os.MkdirAll(filepath.Join(m.certDir, d), 0o700)
 				os.WriteFile(m.certificate(d, "fullchain.pem"), nil, 0o600)
@@ -68,6 +74,18 @@ func TestWebServers(t *testing.T) {
 		secured := update()
 		if !strings.Contains(secured, "443") || !strings.Contains(secured, "privkey.pem") || !strings.Contains(secured, "https://") {
 			t.Fatal(name, secured, calls)
+		}
+		if owned, err := m.setting(ownedCertificate + "a.example.com"); err != nil || owned == "" {
+			t.Fatal(name, "certificate not recorded", err)
+		}
+		// a check reloads the web server after putting the file back
+		sites, err := m.sites()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.checkRoutes(context.Background(), io.Discard, name, sites); err != nil ||
+			calls[len(calls)-1] != "systemctl try-reload-or-restart "+web.unit {
+			t.Fatal(name, err, calls)
 		}
 		reject = true
 		db.Exec(`UPDATE services SET spec = '{"domain":"b.example.com","hostPort":20002}'`)

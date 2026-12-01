@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -39,6 +40,8 @@ var (
 	backupID    = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[A-Z2-7]{6}$`)
 	archiveName = regexp.MustCompile(`^[a-z0-9-]+\.(files|[0-9]+\.volume)\.tar(\.gz|\.zst)?$`)
 	volumeName  = regexp.MustCompile(`^[A-Za-z0-9][\w.-]*$`)
+
+	certificateArchive = regexp.MustCompile(`^(certbot|traefik|caddy|panel)\.certificates\.tar(\.gz|\.zst)?$`)
 )
 
 // compressions of the archives: the suffix of the files and the option of tar.
@@ -68,7 +71,27 @@ type manifest struct {
 	Created     time.Time      `json:"created"`
 	Schedule    int64          `json:"schedule,omitempty"` // that created it; 0: by hand
 	Services    []savedService `json:"services"`
-	Size        int64          `json:"size,omitempty"` // computed when listed
+	// certificates and ACME accounts, only in backups: they hold private keys
+	Certificates []savedCertificates `json:"certificates,omitempty"`
+	Size         int64               `json:"size,omitempty"` // computed when listed
+}
+
+type savedCertificates struct {
+	Name    string `json:"name"` // a key of certificateSources
+	Archive string `json:"archive"`
+}
+
+// certificateSource is a folder with certificates; path is the part of it to copy.
+type certificateSource struct{ name, dir, path string }
+
+// certificateSources are fixed: an archive never chooses where it is restored.
+func (m *Manager) certificateSources() []certificateSource {
+	return []certificateSource{
+		{"certbot", filepath.Dir(m.certDir), "."},
+		{"traefik", m.traefikDir(), filepath.Base(m.traefikACME())},
+		{"caddy", m.caddyData, "."},
+		{"panel", m.panelCertDir, "."},
+	}
 }
 
 type savedService struct {
@@ -125,6 +148,11 @@ func (m *Manager) readManifest(id string) (manifest, error) {
 func (b manifest) check() error {
 	if b.Kind != kindSnapshot && b.Kind != kindBackup {
 		return errors.New("unknown kind of archive")
+	}
+	for _, c := range b.Certificates {
+		if !certificateArchive.MatchString(c.Archive) || !strings.HasPrefix(c.Archive, c.Name+".") {
+			return errors.New("invalid certificates in the archive")
+		}
 	}
 	seen := map[string]bool{}
 	for _, s := range b.Services {
@@ -291,8 +319,16 @@ func newBackupID(now time.Time) string {
 
 // save writes a new archive. It appears in the list only if complete.
 func (m *Manager) save(ctx context.Context, bin, kind, format string, schedule int64, all []service) (err error) {
+	var certificates []certificateSource
+	if kind == kindBackup {
+		for _, c := range m.certificateSources() {
+			if fileExists(filepath.Join(c.dir, c.path)) {
+				certificates = append(certificates, c)
+			}
+		}
+	}
 	// checked before any service is stopped
-	if format == "zstd" && len(all) > 0 && m.engine.Run(ctx, io.Discard, "zstd", "--version") != nil {
+	if format == "zstd" && len(all)+len(certificates) > 0 && m.engine.Run(ctx, io.Discard, "zstd", "--version") != nil {
 		return errors.New("zstd is not installed on the server: run apt install zstd, or choose another compression")
 	}
 	b := manifest{ID: newBackupID(time.Now()), Compression: format, Schedule: schedule, Kind: kind, Created: time.Now().UTC(), Services: []savedService{}}
@@ -309,6 +345,17 @@ func (m *Manager) save(ctx context.Context, bin, kind, format string, schedule i
 			return fmt.Errorf("%s: %w", s.ID, err)
 		}
 		b.Services = append(b.Services, saved)
+	}
+	for _, c := range certificates {
+		saved := savedCertificates{Name: c.name, Archive: c.name + ".certificates" + compressions[format].suffix}
+		if err := m.pack(ctx, format, filepath.Join(dir, saved.Archive), c.dir, c.path); err != nil {
+			return fmt.Errorf("certificates of %s: %w", c.name, err)
+		}
+		// private keys
+		if err := os.Chmod(filepath.Join(dir, saved.Archive), 0o600); err != nil {
+			return err
+		}
+		b.Certificates = append(b.Certificates, saved)
 	}
 	if kind == kindBackup {
 		// a consistent copy of the database while it is in use
@@ -347,6 +394,15 @@ func (m *Manager) tar(ctx context.Context, args ...string) error {
 	return nil
 }
 
+// pack archives a path of the source folder.
+func (m *Manager) pack(ctx context.Context, format, archive, source, path string) error {
+	args := []string{"-cf", archive, "-C", source, path}
+	if option := compressions[format].option; option != "" {
+		args = append([]string{option}, args...)
+	}
+	return m.tar(ctx, args...)
+}
+
 // logTail keeps the end of the output of a command, for its error.
 type logTail []byte
 
@@ -362,11 +418,7 @@ func (l *logTail) Write(p []byte) (int, error) {
 func (m *Manager) saveService(ctx context.Context, bin, dir, format string, s service) (out savedService, err error) {
 	suffix := compressions[format].suffix
 	pack := func(archive, source string) error {
-		args := []string{"-cf", filepath.Join(dir, archive), "-C", source, "."}
-		if option := compressions[format].option; option != "" {
-			args = append([]string{option}, args...)
-		}
-		return m.tar(ctx, args...)
+		return m.pack(ctx, format, filepath.Join(dir, archive), source, ".")
 	}
 	spec, err1 := json.Marshal(s.Spec)
 	secrets, err2 := json.Marshal(s.Secrets)
@@ -452,10 +504,20 @@ func (m *Manager) conflicts(b manifest) error {
 	if err != nil {
 		return err
 	}
+	rows, err := m.domainRows()
+	if err != nil {
+		return err
+	}
 	for _, saved := range b.Services {
 		var spec serviceSpec
 		if err := json.Unmarshal([]byte(saved.Spec), &spec); err != nil {
 			return err
+		}
+		// a backup replaces the domains table, a snapshot keeps it
+		if b.Kind == kindSnapshot && spec.Domain != "" && slices.ContainsFunc(rows, func(r Site) bool {
+			return r.ServiceID != saved.ID && slices.Contains(r.names(), spec.Domain)
+		}) {
+			return fmt.Errorf("%s: its domain is now used by another site", saved.ID)
 		}
 		for _, other := range all {
 			if slices.ContainsFunc(b.Services, func(s savedService) bool { return s.ID == other.ID }) {
@@ -469,7 +531,34 @@ func (m *Manager) conflicts(b manifest) error {
 	return nil
 }
 
+var errRestoring = httpError{http.StatusConflict, "wait for the running restore"}
+
+// holdRestore keeps a restore from starting while a request changes domains or
+// certificates, and answers the request if one is running. On true the caller releases
+// restoreMu.
+func (m *Manager) holdRestore(w http.ResponseWriter) bool {
+	if m.restoreMu.TryRLock() {
+		return true
+	}
+	writeError(w, errRestoring)
+	return false
+}
+
 func (m *Manager) restore(ctx context.Context, bin string, b manifest) error {
+	if err := m.restoreData(ctx, bin, b); err != nil {
+		return err
+	}
+	if (b.Kind == kindBackup || len(b.Services) > 0) && m.engine.Proxy(ctx) != "" {
+		return m.updateProxy(ctx, io.Discard, bin)
+	}
+	return nil
+}
+
+// restoreData replaces what the archive holds, while domains and certificates can't change.
+func (m *Manager) restoreData(ctx context.Context, bin string, b manifest) error {
+	// waits for the running changes and certificate requests
+	m.restoreMu.Lock()
+	defer m.restoreMu.Unlock()
 	from := filepath.Join(m.backupDir(), b.ID)
 	// everything is checked before the first change
 	if err := m.conflicts(b); err != nil {
@@ -489,6 +578,16 @@ func (m *Manager) restore(ctx context.Context, bin string, b manifest) error {
 	if b.Kind == kindBackup && !fileExists(filepath.Join(from, panelFile)) {
 		return errors.New("the backup has no panel database")
 	}
+	for _, c := range m.certificateSources() {
+		for _, saved := range b.Certificates {
+			if saved.Name != c.name {
+				continue
+			}
+			if err := m.checkArchive(ctx, filepath.Join(from, saved.Archive), c); err != nil {
+				return fmt.Errorf("invalid archive %s: %w", saved.Archive, err)
+			}
+		}
+	}
 	for _, s := range b.Services {
 		if err := m.restoreService(ctx, bin, from, s); err != nil {
 			return fmt.Errorf("%s: %w", s.ID, err)
@@ -499,10 +598,88 @@ func (m *Manager) restore(ctx context.Context, bin string, b manifest) error {
 			return fmt.Errorf("panel database: %w", err)
 		}
 	}
-	if len(b.Services) > 0 && m.engine.Proxy(ctx) != "" {
-		return m.updateProxy(ctx, io.Discard, bin)
+	// before the web server is configured, which looks for them
+	for _, c := range m.certificateSources() {
+		for _, saved := range b.Certificates {
+			if saved.Name != c.name {
+				continue
+			}
+			if err := m.restoreCertificates(ctx, filepath.Join(from, saved.Archive), c); err != nil {
+				return fmt.Errorf("certificates of %s: %w", c.name, err)
+			}
+		}
 	}
 	return nil
+}
+
+// checkArchive extracts an archive of certificates apart, where tar keeps it inside, and
+// refuses it if extracting it over the real folder could write elsewhere.
+func (m *Manager) checkArchive(ctx context.Context, archive string, c certificateSource) error {
+	// the suffix keeps it out of the list of archives
+	dir, err := os.MkdirTemp(m.backupDir(), "check-*"+partial)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := m.tar(ctx, "-xpf", archive, "-C", dir); err != nil {
+		return err
+	}
+	return checkTree(dir, c.path)
+}
+
+// checkTree accepts folders, files and links that stay inside the tree. With a path other
+// than ".", only that file.
+func checkTree(root, path string) error {
+	return filepath.WalkDir(root, func(file string, e fs.DirEntry, err error) error {
+		if err != nil || file == root {
+			return err
+		}
+		name, err := filepath.Rel(root, file)
+		if err != nil {
+			return err
+		}
+		name = filepath.ToSlash(name)
+		if path != "." && (name != path || e.Type() != 0) {
+			return fmt.Errorf("unexpected entry %q", name)
+		}
+		switch e.Type() {
+		case 0, fs.ModeDir:
+			return nil
+		case fs.ModeSymlink:
+			target, err := os.Readlink(file)
+			if err != nil {
+				return err
+			}
+			if insideLink(name, filepath.ToSlash(target)) {
+				return nil
+			}
+			return fmt.Errorf("the link %q leads outside", name)
+		}
+		return fmt.Errorf("%q is not a file", name)
+	})
+}
+
+// insideLink accepts a relative target that goes up only at its start, and not above the
+// root: ".." after a name could follow another link elsewhere. certbot writes such links,
+// as live/example.com/cert.pem to ../../archive/example.com/cert1.pem.
+func insideLink(name, target string) bool {
+	if target == "" || strings.HasPrefix(target, "/") {
+		return false
+	}
+	depth := strings.Count(name, "/") // folders above the link
+	down := false
+	for part := range strings.SplitSeq(target, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if depth--; down || depth < 0 {
+				return false
+			}
+		default:
+			down = true
+		}
+	}
+	return true
 }
 
 func (m *Manager) restoreService(ctx context.Context, bin, from string, s savedService) error {
@@ -541,6 +718,26 @@ func (m *Manager) restoreService(ctx context.Context, bin, from string, s savedS
 		args = []string{"up", "-d"}
 	}
 	return m.compose(ctx, io.Discard, bin, s.ID, args...)
+}
+
+// restoreCertificates extracts over the current files: newer certificates of other
+// domains stay.
+func (m *Manager) restoreCertificates(ctx context.Context, archive string, c certificateSource) error {
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		return err
+	}
+	if err := m.tar(ctx, "-xpf", archive, "-C", c.dir); err != nil {
+		return err
+	}
+	// also when it was just created here: Caddy must be able to enter it
+	if c.name == "panel" {
+		return traversableDir(c.dir)
+	}
+	if c.name == "caddy" {
+		// the user of Caddy can have another id here; the error means there is no such user
+		m.engine.Run(ctx, io.Discard, "chown", "-R", "caddy:caddy", c.dir)
+	}
+	return nil
 }
 
 // restoreVolume replaces the content of a volume, creating it if needed.
@@ -591,6 +788,8 @@ var panelTables = []struct{ name, columns string }{
 	{"settings", "name, value"},
 	{"schedules", "id, kind, service, cron, keep, enabled, compression"},
 	{"cron_jobs", "id, name, service, container, command, cron, timeout, enabled"},
+	{"domains", "domain, service_id, options"},
+	{"certificates", "id, names, issuer, not_before, not_after, source, token, error, attempted"},
 }
 
 // restorePanel brings back users, categories, pins and settings, all or nothing.
@@ -630,10 +829,11 @@ func (m *Manager) restorePanel(ctx context.Context, file string) (err error) {
 			present = append(present, t)
 		}
 	}
-	// the port of the panel belongs to this server: its firewall knows that one
+	// the port of the panel belongs to this server: its firewall knows that one. So do
+	// its public addresses
 	where := func(table string) string {
 		if table == "settings" {
-			return ` WHERE name <> 'panel_port'`
+			return ` WHERE name NOT IN ('panel_port', 'public_ips')`
 		}
 		return ""
 	}
@@ -752,7 +952,8 @@ func (m *Manager) receive(content io.Reader) error {
 			return err
 		}
 		// only the files a backup is made of, never paths or links
-		if h.Typeflag != tar.TypeReg || h.Name != manifestFile && h.Name != panelFile && !archiveName.MatchString(h.Name) {
+		if h.Typeflag != tar.TypeReg || h.Name != manifestFile && h.Name != panelFile && !archiveName.MatchString(h.Name) &&
+			!certificateArchive.MatchString(h.Name) {
 			return fmt.Errorf("unexpected entry %q", h.Name)
 		}
 		f, err := os.OpenFile(filepath.Join(dir, h.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -784,6 +985,11 @@ func (m *Manager) receive(content io.Reader) error {
 			if !fileExists(filepath.Join(dir, name)) {
 				return fmt.Errorf("missing %s", name)
 			}
+		}
+	}
+	for _, c := range b.Certificates {
+		if !fileExists(filepath.Join(dir, c.Archive)) {
+			return fmt.Errorf("missing %s", c.Archive)
 		}
 	}
 	// it belongs to no schedule of this server: none may delete it

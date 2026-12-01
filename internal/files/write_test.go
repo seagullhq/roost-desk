@@ -26,6 +26,7 @@ func TestChangesStayInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, outside := filepath.Join(base, "site"), filepath.Join(base, "outside")
+	jroot := filepath.ToSlash(root) // the backslashes of Windows are not valid in JSON
 	data := filepath.Join(root, "panel-data")
 	for _, dir := range []string{root, outside, data, filepath.Join(root, ".ssh")} {
 		if err := os.Mkdir(dir, 0o755); err != nil {
@@ -88,13 +89,13 @@ func TestChangesStayInside(t *testing.T) {
 	do(204, "PUT", file, "three", tag)
 	content("a.txt", "three")
 
-	do(204, "POST", "/api/files/folder", `{"path":"`+root+`","name":"docs"}`)
-	do(409, "POST", "/api/files/folder", `{"path":"`+root+`","name":"docs"}`)
+	do(204, "POST", "/api/files/folder", `{"path":"`+jroot+`","name":"docs"}`)
+	do(409, "POST", "/api/files/folder", `{"path":"`+jroot+`","name":"docs"}`)
 	for _, bad := range []string{"..", "a/b", ".ssh", ""} {
-		do(400, "POST", "/api/files/folder", `{"path":"`+root+`","name":"`+bad+`"}`)
+		do(400, "POST", "/api/files/folder", `{"path":"`+jroot+`","name":"`+bad+`"}`)
 	}
-	do(409, "POST", "/api/files/rename", `{"path":"`+root+`/a.txt","name":"docs"}`)
-	do(204, "POST", "/api/files/rename", `{"path":"`+root+`/a.txt","name":"b.txt"}`)
+	do(409, "POST", "/api/files/rename", `{"path":"`+jroot+`/a.txt","name":"docs"}`)
+	do(204, "POST", "/api/files/rename", `{"path":"`+jroot+`/a.txt","name":"b.txt"}`)
 
 	// delete, restore without replacing, delete for good
 	list := func() (out []trashed) {
@@ -106,7 +107,9 @@ func TestChangesStayInside(t *testing.T) {
 	if len(items) != 1 || items[0].Name != "b.txt" {
 		t.Fatal(items)
 	}
-	restore := `{"root":"` + root + `","id":"` + items[0].ID + `"}`
+	// the root must be written as the panel lists it: escaped, not with other slashes
+	listed, _ := json.Marshal(items[0].Root)
+	restore := `{"root":` + string(listed) + `,"id":"` + items[0].ID + `"}`
 	do(204, "PUT", "/api/files/content"+q(root, "b.txt"), "new")
 	do(409, "POST", "/api/files/trash", restore)
 	os.Remove(filepath.Join(root, "b.txt"))
@@ -147,7 +150,7 @@ func TestConfiguredRoots(t *testing.T) {
 	os.Mkdir(filepath.Join(dir, "shop"), 0o755)
 	add := func(path, password string, want int) {
 		t.Helper()
-		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"Shop","path":"`+path+`","password":"`+password+`"}`))
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"Shop","path":"`+filepath.ToSlash(path)+`","password":"`+password+`"}`))
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		b.AddRoot(w, r)

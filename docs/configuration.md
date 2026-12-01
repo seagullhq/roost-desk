@@ -13,6 +13,7 @@ On the server, put variables in `/etc/roost-desk.env` and restart the service.
 | `/opt/roost-desk/` | The binary |
 | `/var/lib/roost-desk/roost-desk.db` | Users, sessions, service definitions and their secrets |
 | `/var/lib/roost-desk/services/` | Compose files, sources and logs of the services |
+| `/var/lib/roost-desk-certificates/` | Uploaded and DNS certificates, their keys and the ACME accounts of the panel (the data folder followed by `-certificates`) |
 | `/etc/caddy/roost-desk.caddy` | Routes written by the panel |
 | `/etc/traefik/` | Traefik configuration and certificates (`acme.json`) written by the panel, when Traefik is the web server |
 | `/etc/roost-desk.env` | Optional settings |

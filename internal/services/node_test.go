@@ -119,7 +119,7 @@ func TestCheckComposeModel(t *testing.T) {
 	model := func(service string) []byte {
 		return []byte(`{"services":{"app":` + service + `}}`)
 	}
-	inside := filepath.Join(source, "data")
+	inside := filepath.ToSlash(filepath.Join(source, "data")) // goes in JSON
 	refused := map[string]string{
 		"privileged":   `{"privileged":true}`,
 		"host network": `{"network_mode":"host"}`,

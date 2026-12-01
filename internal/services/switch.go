@@ -41,6 +41,14 @@ func (m *Manager) serveSwitch(w http.ResponseWriter, r *http.Request) {
 // switchProxy stops the other web servers and starts the chosen one with the routes.
 // If it doesn't start, the previous one takes over again.
 func (m *Manager) switchProxy(ctx context.Context, out io.Writer, bin, name string) error {
+	if err := m.useProxy(ctx, out, bin, name); err != nil {
+		return err
+	}
+	return m.finishProxy(ctx, out, name)
+}
+
+// useProxy is switchProxy up to the routes, without the certificates.
+func (m *Manager) useProxy(ctx context.Context, out io.Writer, bin, name string) error {
 	// no deploy may reload a web server in between
 	m.proxyMu.Lock()
 	defer m.proxyMu.Unlock()

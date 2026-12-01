@@ -16,9 +16,9 @@ import (
 )
 
 func TestTraefikRoutes(t *testing.T) {
-	services := []service{{ID: "blog", Spec: serviceSpec{Domain: "blog.example.com", HostPort: 20001}}}
+	sites := siteList([]service{{ID: "blog", Spec: serviceSpec{Domain: "blog.example.com", HostPort: 20001}}}, nil)
 	// with an email and a certificate: redirect, TLS router with the resolver
-	got := string(traefikRoutes(services, map[string]bool{"blog.example.com": true}, true))
+	got := string(traefikRoutes(sites, map[string]bool{"blog.example.com": true}, true, nil))
 	for _, want := range []string{"rule: \"Host(`blog.example.com`)\"", "middlewares: [rd-blog-https]", "certResolver: letsencrypt",
 		"url: \"http://127.0.0.1:20001\""} {
 		if !strings.Contains(got, want) {
@@ -26,7 +26,7 @@ func TestTraefikRoutes(t *testing.T) {
 		}
 	}
 	// without an email: no TLS router, so no redirect either
-	got = string(traefikRoutes(services, map[string]bool{"blog.example.com": true}, false))
+	got = string(traefikRoutes(sites, map[string]bool{"blog.example.com": true}, false, nil))
 	if strings.Contains(got, "certResolver") || strings.Contains(got, "middlewares") {
 		t.Errorf("TLS without email:\n%s", got)
 	}

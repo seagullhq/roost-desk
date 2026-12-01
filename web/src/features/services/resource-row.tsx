@@ -3,6 +3,7 @@ import { Link } from 'wouter'
 import { ChevronDown, Container as ContainerIcon, CornerDownRight, ExternalLink, FileCode, FileText, FolderInput, FolderOpen, GitBranch, Pin, Play, RotateCw, Square, TriangleAlert } from 'lucide-react'
 import type { Container, Resource, ResourceAction, SourceType, Status } from '@/types/resource'
 import { useSession } from '@/lib/auth'
+import { useDomainHref } from '@/lib/certified'
 import { Badge, type Tone } from '@/components/ui/badge'
 import { BrandIcon, type Brand } from '@/components/ui/brand-icon'
 import { Button } from '@/components/ui/button'
@@ -64,6 +65,7 @@ function SubService({ container: c, database, onMain }: { container: Container; 
 
 // One service of the list. Narrow containers stack it, wide ones align it in columns.
 export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, onPin, onMain, grouped }: Props) {
+  const href = useDomainHref()
   // stop and restart interrupt the service: asked first
   const [asking, setAsking] = useState<'stop' | 'restart' | null>(null)
   const source: SourceType = r.sourceType ?? (r.kind === 'app' ? 'git' : 'image')
@@ -111,7 +113,7 @@ export function ResourceRow({ resource: r, onOpen, onDeploy, onAction, onMove, o
         {r.domain === 'internal' ? (
           <p className="truncate text-slate-700">Internal only{r.port !== '—' && ` · port ${r.port}`}</p>
         ) : (
-          <a href={`https://${r.domain}`} target="_blank" rel="noreferrer" className={`inline-flex max-w-full items-center gap-1 rounded font-medium text-indigo-700 hover:underline ${focusRing}`}>
+          <a href={href(r.domain)} target="_blank" rel="noreferrer" className={`inline-flex max-w-full items-center gap-1 rounded font-medium text-indigo-700 hover:underline ${focusRing}`}>
             <span className="truncate">{r.domain}</span>
             <ExternalLink size={12} aria-hidden="true" className="shrink-0" />
             <span className="sr-only">(opens in a new tab)</span>

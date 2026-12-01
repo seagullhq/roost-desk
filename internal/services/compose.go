@@ -89,6 +89,7 @@ func (s serviceSpec) normalize() (serviceSpec, error) {
 			return out, err
 		}
 	}
+	// the length of each label is checked only for a new domain, by checkService
 	if out.Domain != "" && (len(out.Domain) > 253 || !domainName.MatchString(out.Domain)) {
 		return out, errors.New("invalid domain")
 	}

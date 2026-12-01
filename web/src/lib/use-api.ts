@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { failure, sessionExpired } from './auth'
 
-// fetches a JSON endpoint, again every refreshMs when given; data is dropped on errors
+// fetches a JSON endpoint, again every refreshMs when given; data is dropped on errors.
+// An empty url fetches nothing
 export function useApi<T>(url: string, refreshMs?: number) {
   const [state, setState] = useState<{ url: string; data: T | null; error: string }>({ url, data: null, error: '' })
   const [version, setVersion] = useState(0)
@@ -10,6 +11,7 @@ export function useApi<T>(url: string, refreshMs?: number) {
     let timer: ReturnType<typeof setTimeout>
     const abort = new AbortController()
     async function load() {
+      if (!url) return
       try {
         const res = await fetch(url, { signal: abort.signal })
         if (res.status === 401) sessionExpired()

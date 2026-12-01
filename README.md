@@ -18,13 +18,13 @@ New features and dependencies have to justify their cost.
 
 ## Status
 
-Early stage. Users, services, the file browser, monitoring and logs work on the real server (system features are Linux only). The **Domains & SSL** editor still shows a preview that is not applied.
+Early stage. Users, services, the file browser, monitoring and logs work on the real server (system features are Linux only).
 
 | Area | Inspiration | State |
 |---|---|---|
-| Domains and SSL, with a form and a live Caddyfile editor | Plesk | Preview, nothing is sent to Caddy |
-| Sites: service, static, PHP | Plesk | UI only |
-| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through Caddy, nginx or Apache on the server ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
+| Domains and SSL ([details](docs/domains.md)), with a form and a Caddyfile editor | Plesk | Linux only; the editor needs Caddy |
+| Sites: service, static, PHP | Plesk | Static and PHP need Caddy, nginx or Apache |
+| Services from Git, a Docker image or Compose file, a template or a static folder, on Docker or Podman, with domains through Caddy, nginx, Apache or Traefik on the server ([details](docs/usage.md#services-and-containers)) | Coolify, Dokploy | Linux only, runs as root |
 | Deploy history and rollback | Coolify, Dokploy | Not implemented |
 | Command palette and keyboard shortcuts | | Working |
 | Databases | | Database and cache services, created from templates |
@@ -40,7 +40,7 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 
 ## Stack
 
-- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. [`pgx`](https://github.com/jackc/pgx) and [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) for the database manager, [`coder/websocket`](https://github.com/coder/websocket) and [`creack/pty`](https://github.com/creack/pty) for the terminal. Serves precompressed assets (Brotli, gzip) with SPA fallback.
+- **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. [`pgx`](https://github.com/jackc/pgx) and [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) for the database manager, [`coder/websocket`](https://github.com/coder/websocket) and [`creack/pty`](https://github.com/creack/pty) for the terminal, and [`lego`](https://github.com/go-acme/lego) for certificates validated through the DNS. Serves precompressed assets (Brotli, gzip) with SPA fallback.
 - **Web:** React, TypeScript, Vite, Tailwind CSS; CodeMirror for the editor, xterm.js for the terminal.
 
 ## Quick start
