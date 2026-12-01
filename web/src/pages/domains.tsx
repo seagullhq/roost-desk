@@ -1,22 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { useApp } from '../lib/app-context'
-import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site, type SiteType } from '../lib/sites'
-import { Button } from '../components/ui/button'
-import { ConfirmDialog } from '../components/ui/confirm-dialog'
-import { focusRing } from '../components/ui/focus'
-import { CaddyEditor } from '../components/domains/caddy-editor'
-import { SiteInspector } from '../components/domains/site-inspector'
-import { SitesTable } from '../components/domains/sites-table'
+import { Link } from 'wouter'
+import { useApp } from '@/lib/app-context'
+import { useApi } from '@/lib/use-api'
+import type { EngineState } from '@/features/services/api'
+import { BrandIcon } from '@/components/ui/brand-icon'
+import { newId } from '@/lib/id'
+import { defaultSite, initialSites, parseCaddyfile, toCaddyfile, validate, type Site, type SiteType } from '@/features/domains/sites'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { focusRing } from '@/components/ui/focus'
+import { CaddyEditor } from '@/features/domains/caddy-editor'
+import { SiteInspector } from '@/features/domains/site-inspector'
+import { SitesTable } from '@/features/domains/sites-table'
 
 type View = 'sites' | 'text'
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'sites', label: 'Sites' },
-  { id: 'text', label: 'Caddyfile' },
-]
+// the text view is named after the web server in use. Only Caddy has an editor:
+// the sites are not converted to the other formats yet
+const SERVERS = {
+  caddy: { name: 'Caddy', file: 'Caddyfile' },
+  nginx: { name: 'nginx', file: 'nginx config' },
+  apache: { name: 'Apache', file: 'Apache config' },
+  traefik: { name: 'Traefik', file: 'Traefik config' },
+}
 const TYPE_LABEL: Record<SiteType, string> = { service: 'Service', static: 'Static', php: 'PHP' }
 
 export default function Domains() {
+  const { resources } = useApp()
+  // the editor starts from the services: begin again when their list changes
+  return <DomainsEditor key={resources.map(r => r.id).join()} />
+}
+
+function DomainsEditor() {
   const { resources } = useApp()
   // two views of the same data: the form rewrites the text, the text updates the form when valid
   const [sites, setSites] = useState<Site[]>(() => initialSites(resources))
@@ -26,6 +41,11 @@ export default function Domains() {
   const [filter, setFilter] = useState('')
   const [view, setView] = useState<View>('sites')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // empty while loading or without a web server: Caddy is shown
+  const proxy = useApi<EngineState>('/api/engine', 10_000).data?.proxy
+  const id = proxy === 'nginx' || proxy === 'apache' || proxy === 'traefik' ? proxy : 'caddy'
+  const server = SERVERS[id]
+  const views: { id: View; label: string }[] = [{ id: 'sites', label: 'Sites' }, { id: 'text', label: server.file }]
   const domainRef = useRef<HTMLInputElement>(null)
   const focusNew = useRef(false)
 
@@ -69,7 +89,7 @@ export default function Domains() {
   }
 
   const addSite = (type: SiteType) => {
-    const id = crypto.randomUUID()
+    const id = newId()
     // local placeholder domain: the block shows up in the text right away, rename it in the detail
     commit([...sites, defaultSite(type, id, `new-${sites.length + 1}.localhost`)])
     // stay on the current view: the block appears in text and table
@@ -87,10 +107,14 @@ export default function Domains() {
 
   return (
     <section aria-label="Domains and SSL" className="flex min-h-0 flex-col gap-3">
+      <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <strong>Preview.</strong> This page is not connected to the server: nothing here is saved or sent to {server.name}, and it
+        differs from the configuration in use. Services get their domain from the service form.
+      </p>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="View" className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
-            {VIEWS.map(v => (
+            {views.map(v => (
               <Button key={v.id} size="md" variant={view === v.id ? 'primary' : 'ghost'} aria-pressed={view === v.id}
                 onClick={() => setView(v.id)} className="min-h-11 px-3 text-xs md:min-h-8">
                 {v.label}
@@ -103,16 +127,22 @@ export default function Domains() {
             </Button>
           ))}
         </div>
+        {proxy && (
+          <p className="ml-auto flex items-center gap-2 text-xs text-slate-700">
+            <BrandIcon brand={id} />{server.name} in use
+            <Link href="/settings/software" className={`inline-flex min-h-11 items-center rounded text-indigo-700 underline md:min-h-8 ${focusRing}`}>Change web server</Link>
+          </p>
+        )}
         <p className="text-xs text-slate-500" role="status" aria-live="polite">
           {textErrors.length > 0
             ? `Text has ${textErrors.length} errors: the form shows the last valid version`
-            : broken > 0 ? `${broken} sites with errors` : `${sites.length} sites · Caddy not updated yet`}
+            : broken > 0 ? `${broken} sites with errors` : `${sites.length} sites · preview only`}
         </p>
       </header>
 
       {view === 'sites' && (
         // large screens: table and detail side by side, each with its own scroll, no page scroll
-        <div className="grid min-h-0 gap-4 xl:h-[calc(100dvh-11rem)] xl:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="grid min-h-0 gap-4 xl:h-[calc(100dvh-15rem)] xl:grid-cols-[minmax(0,1fr)_400px]">
           <div className="scroll-thin min-h-0 overflow-auto rounded-md border border-slate-200 bg-white p-3">
             <SitesTable sites={sites} selectedId={selectedId} onSelect={setSelectedId} filter={filter} onFilter={setFilter} />
           </div>
@@ -134,7 +164,17 @@ export default function Domains() {
         </div>
       )}
 
-      {view === 'text' && (
+      {view === 'text' && id !== 'caddy' && (
+        <section aria-labelledby="config-title" className="flex flex-col items-center gap-2 rounded-md border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
+          <BrandIcon brand={id} />
+          <h2 id="config-title" className="text-sm font-semibold text-slate-900">{server.file}</h2>
+          <p className="max-w-md text-xs text-slate-600">
+            The editor for {server.name} is not available yet: sites are not converted from the Caddyfile. Use the Sites view.
+          </p>
+        </section>
+      )}
+
+      {view === 'text' && id === 'caddy' && (
         <section aria-labelledby="caddy-title" className="flex flex-col gap-2 rounded-md border border-slate-200 bg-white p-4">
           <h2 id="caddy-title" className="text-sm font-semibold text-slate-900">Caddyfile</h2>
           <CaddyEditor value={text} onChange={onText} invalid={textErrors.length > 0} describedBy="caddy-status" />
@@ -156,7 +196,7 @@ export default function Domains() {
       <ConfirmDialog
         open={confirmDelete}
         title={`Delete ${selected?.domain.trim() || 'this site'}?`}
-        description="The site is removed from the configuration on the next apply. The destination service is not stopped."
+        description="The site is removed from this preview only. Nothing changes on the server."
         confirmLabel="Delete site"
         onConfirm={removeSelected}
         onCancel={() => setConfirmDelete(false)}

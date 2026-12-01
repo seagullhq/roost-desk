@@ -1,6 +1,9 @@
 # Go binary
 /roost-desk
 
+# local database
+/data/
+
 # Task cache
 .task/
 
@@ -16,3 +19,6 @@ web/dist/
 .idea/
 .vscode/
 .DS_Store
+
+# test binary built for the VM
+vm.test

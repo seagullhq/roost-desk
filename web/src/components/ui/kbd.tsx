@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from 'react'
-import { cn } from '../../lib/cn'
+import { cn } from '@/lib/cn'
 
 type Props = HTMLAttributes<HTMLElement> & {
   // visible only with a fine pointer (desktop): touch doesn't need the shortcut

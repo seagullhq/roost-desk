@@ -1,8 +1,8 @@
 import type { ButtonHTMLAttributes } from 'react'
-import { cn } from '../../lib/cn'
+import { cn } from '@/lib/cn'
 import { focusRing } from './focus'
 
-type Variant = 'ghost' | 'outline' | 'primary'
+type Variant = 'ghost' | 'outline' | 'primary' | 'danger'
 // icon: 44px on touch, 32px from md up (WCAG 2.5.5 AAA target on mobile)
 type Size = 'icon' | 'md' | 'sm'
 
@@ -10,6 +10,8 @@ const variants: Record<Variant, string> = {
   ghost: 'border border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900',
   outline: 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900',
   primary: 'border border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-500',
+  // for actions that delete
+  danger: 'border border-red-700 bg-red-700 text-white hover:bg-red-800',
 }
 
 const sizes: Record<Size, string> = {
