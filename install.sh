@@ -4,7 +4,9 @@
 #
 #   sudo sh install.sh [path to the roost-desk binary]
 #
-# Without a path it takes the binary next to this script: build it with "task build".
+# Without a path it takes the binary next to this script. In a source checkout it
+# builds that binary first, if it is missing or older than the sources: Go, Node.js
+# and pnpm must be installed.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,10 +19,48 @@ fail() {
 	exit 1
 }
 
+# true if the binary is missing or a source file changed after it was built
+outdated() {
+	[ -f "$binary" ] || return 0
+	[ -n "$(cd "$here" && find cmd internal go.mod go.sum web/*.go web/src web/public \
+		web/scripts web/index.html web/package.json web/pnpm-lock.yaml web/vite.config.ts \
+		web/tsconfig*.json -type f -newer "$binary")" ]
+}
+
+# builds as the user who ran sudo: their tools and caches, and no root-owned files
+# in the checkout
+build() {
+	user=${SUDO_USER:-root}
+	as=
+	[ "$user" = root ] || as="sudo -u $user -H"
+	echo "building roost-desk as $user..."
+	# a login shell, plus the usual install folders: sudo resets PATH
+	$as sh -l -s -- "$here" <<'EOF' || fail "the build failed"
+set -eu
+PATH=$PATH:/usr/local/go/bin:$HOME/go/bin:$HOME/.local/share/pnpm
+for tool in go node pnpm; do
+	command -v "$tool" >/dev/null || {
+		echo "error: $tool not found: install it, then run this script again" >&2
+		exit 1
+	}
+done
+cd "$1/web"
+# CI: pnpm must not stop to ask questions
+CI=true pnpm install --frozen-lockfile
+pnpm run build
+cd "$1"
+CGO_ENABLED=0 GOOS=linux go build -tags embed -o roost-desk ./cmd/roost-desk
+EOF
+}
+
 [ "$(id -u)" -eq 0 ] || fail "run as root: sudo sh install.sh"
 [ -d /run/systemd/system ] || fail "systemd is required"
 [ -f "$unit" ] || fail "missing $unit"
-[ -f "$binary" ] || fail "missing $binary: build it with 'task build', or pass its path"
+# a given path is installed as it is
+if [ $# -eq 0 ] && [ -f "$here/go.mod" ] && outdated; then
+	build
+fi
+[ -f "$binary" ] || fail "missing $binary: run this script from a source checkout, or pass its path"
 # a binary built on Windows or macOS without GOOS=linux would only fail at the start
 [ "$(head -c 4 "$binary" | tail -c 3)" = ELF ] || fail "$binary is not a Linux binary"
 

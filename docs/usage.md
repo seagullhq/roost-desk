@@ -2,13 +2,15 @@
 
 ## Installation
 
-On an Ubuntu or Debian server with systemd, build the binary (`task build` on Linux, or the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk`, `roost-desk.service` and `install.sh` to one folder on the server, then run:
+On an Ubuntu or Debian server with systemd, run the install script from a source checkout:
 
 ```sh
 sudo sh install.sh
 ```
 
-Run it again with a new binary to upgrade: the data stays, and the previous binary comes back if the new one does not start.
+The script builds the binary if it is missing or older than the sources. This needs Go, Node.js and pnpm on the server. To install without them, build the binary elsewhere (the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk`, `roost-desk.service` and `install.sh` to one folder on the server, and run the same command there.
+
+Run it again after an update of the sources, or with a new binary, to upgrade: the data stays, and the previous binary comes back if the new one does not start.
 
 ## First setup and users
 
