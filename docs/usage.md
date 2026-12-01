@@ -1,5 +1,15 @@
 # Using the panel
 
+## Installation
+
+On an Ubuntu or Debian server with systemd, build the binary (`task build` on Linux, or the cross build in `Taskfile.yml`, task `vm:deploy`), copy `roost-desk`, `roost-desk.service` and `install.sh` to one folder on the server, then run:
+
+```sh
+sudo sh install.sh
+```
+
+Run it again with a new binary to upgrade: the data stays, and the previous binary comes back if the new one does not start.
+
 ## First setup and users
 
 On the first start there are no users, and the service writes a setup code to its log. Read it on the VM:
