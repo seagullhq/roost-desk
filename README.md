@@ -43,6 +43,19 @@ Early stage. Users, services, the file browser, monitoring and logs work on the 
 - **Server:** Go standard library, plus SQLite ([`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), pure Go) for users, sessions, services and categories, and `golang.org/x/crypto` for Argon2id password hashing. [`pgx`](https://github.com/jackc/pgx) and [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) for the database manager, [`coder/websocket`](https://github.com/coder/websocket) and [`creack/pty`](https://github.com/creack/pty) for the terminal, and [`lego`](https://github.com/go-acme/lego) for certificates validated through the DNS. Serves precompressed assets (Brotli, gzip) with SPA fallback.
 - **Web:** React, TypeScript, Vite, Tailwind CSS; CodeMirror for the editor, xterm.js for the terminal.
 
+## Install on a server
+
+On Ubuntu or Debian with systemd (x86_64 or arm64):
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/seagullhq/roost-desk/main/install.sh
+sudo sh install.sh
+```
+
+The script installs the build dependencies, downloads the sources, builds the panel and runs it as a service. Run it again to upgrade ([details](docs/usage.md#installation)).
+
+> The panel runs as root and uses plain HTTP. Read [security](docs/security.md) and open it only from a trusted network.
+
 ## Quick start
 
 You need Go, Node.js, [pnpm](https://pnpm.io/) and [Task](https://taskfile.dev/) ([versions](docs/development.md#requirements)).
