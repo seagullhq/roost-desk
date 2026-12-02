@@ -7,11 +7,11 @@ type Variant = 'ghost' | 'outline' | 'primary' | 'danger'
 type Size = 'icon' | 'md' | 'sm'
 
 const variants: Record<Variant, string> = {
-  ghost: 'border border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-  outline: 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-  primary: 'border border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-500',
+  ghost: 'border border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg',
+  outline: 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 rounded-lg',
+  primary: 'border border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-500 rounded-full shadow-sm',
   // for actions that delete
-  danger: 'border border-red-700 bg-red-700 text-white hover:bg-red-800',
+  danger: 'border border-red-700 bg-red-700 text-white hover:bg-red-800 rounded-full shadow-sm',
 }
 
 const sizes: Record<Size, string> = {
@@ -27,7 +27,7 @@ export function Button({ variant = 'ghost', size = 'icon', className, type = 'bu
     <button
       type={type}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center gap-2 rounded-md transition-colors disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex shrink-0 items-center justify-center gap-2 transition-colors disabled:pointer-events-none disabled:opacity-50',
         variants[variant],
         sizes[size],
         focusRing,

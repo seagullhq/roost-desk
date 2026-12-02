@@ -230,7 +230,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [notificationsOpen, newest, unread, notifications.reload])
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-800 text-sm">
+    <div className="flex h-screen text-slate-800 text-sm">
       <a href="#main" className={`sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:shadow ${focusRing}`}>
         Skip to content
       </a>
