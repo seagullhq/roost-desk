@@ -85,6 +85,7 @@ func main() {
 	walls := firewall.New(containers)
 	walls.Routes(http.DefaultServeMux, a)
 	manager.AllowNetworks = walls.AllowContainers
+	manager.FirewallWarning = walls.WebWarning
 	server := &http.Server{
 		Handler: httpx.Secure(http.DefaultServeMux),
 		// slow clients can't hold connections open
@@ -116,6 +117,8 @@ func main() {
 	if program, err := os.Executable(); err == nil {
 		browser.Hidden = append(browser.Hidden, filepath.Dir(program))
 	}
+	// nor the certificates of the panel, which hold private keys
+	browser.Hidden = append(browser.Hidden, absolute(manager.CertificateDir()))
 	browser.Routes(http.DefaultServeMux, a)
 	http.HandleFunc("GET /api/server", a.Require(metrics.ServeStats(manager.Timezone)))
 	// paths of the installation: administrators only

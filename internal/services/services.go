@@ -4,6 +4,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +66,25 @@ type Manager struct {
 	user func(*http.Request) string // who is asking, for the personal pins
 	// AllowNetworks lets the networks of the containers through the firewall; may be nil
 	AllowNetworks func(context.Context) error
+	// FirewallWarning says why the firewall would block the domains; may be nil
+	FirewallWarning func(context.Context) string
+
+	panelCertDir string // certificates uploaded to or issued by the panel
+	caddyData    string // certificates and ACME account of Caddy
+	// certFiles returns the files of a certificate of the panel
+	certFiles func(id int64) (cert, key string, ok bool)
+	// asks the authority for a certificate validated through the DNS; tests replace it
+	obtain func(ctx context.Context, settings certificateSettings, token string, names []string) (chain, key []byte, err error)
+	acmeMu sync.Mutex // one request to the authority at a time
+
+	certMu     sync.Mutex
+	certErrors map[string]string    // by name: why certbot obtained no certificate
+	retried    map[string]time.Time // by name: older errors of the logs are forgotten
+
+	// what the state of a domain is read from; tests replace them
+	lookup    func(ctx context.Context, host string) ([]netip.Addr, error)
+	probe     func(ctx context.Context, host string) (*x509.Certificate, error)
+	serverIPs func() []netip.Addr
 
 	mu   sync.Mutex      // guards busy and the checks made before inserting
 	busy map[string]bool // services with a running operation
@@ -71,6 +92,11 @@ type Manager struct {
 
 	cronRunning map[int64]bool // cron jobs being executed, guarded by mu
 	proxyMu     sync.Mutex     // one proxy update at a time
+
+	// held by a restore while it replaces data, and shared by the changes of domains and
+	// certificates; taken before certbotMu, proxyMu and mu
+	restoreMu sync.RWMutex
+	certbotMu sync.Mutex // one run of certbot at a time; taken before proxyMu
 
 	mailMu sync.Mutex // one change of the mail configuration at a time
 	// sends a message through the mail server; tests replace it
@@ -112,7 +138,18 @@ func NewManager(db *sql.DB, dir string, e *engine.Engine) (*Manager, error) {
 	if err == nil {
 		err = migrateNotifications(db)
 	}
-	return &Manager{db: db, dir: dir, engine: e, caddyDir: "/etc/caddy", etcDir: "/etc", certDir: "/etc/letsencrypt/live", acmeDir: "/var/www/roost-desk-acme", sendMail: sendLocal, resendURL: "https://api.resend.com/emails", busy: map[string]bool{}, cronRunning: map[int64]bool{}}, err
+	if err == nil {
+		err = migrateDomains(db)
+	}
+	if err == nil {
+		err = migratePanelCertificates(db)
+	}
+	m := &Manager{db: db, dir: dir, engine: e,
+		// beside the data folder, which only root can enter: Caddy reads keys here
+		panelCertDir: filepath.Dir(dir) + "-certificates", caddyData: "/var/lib/caddy/.local/share/caddy",
+		certErrors: map[string]string{}, retried: map[string]time.Time{}, lookup: lookupPublic, probe: servedCertificate, serverIPs: interfaceIPs, caddyDir: "/etc/caddy", etcDir: "/etc", certDir: "/etc/letsencrypt/live", acmeDir: "/var/www/roost-desk-acme", sendMail: sendLocal, resendURL: "https://api.resend.com/emails", busy: map[string]bool{}, cronRunning: map[int64]bool{}}
+	m.certFiles, m.obtain = m.panelCertFiles, m.obtainDNS
+	return m, err
 }
 
 func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
@@ -123,6 +160,8 @@ func (m *Manager) Routes(mux *http.ServeMux, a httpx.Guard) {
 	mux.HandleFunc("PUT /api/projects/{id}/pin", a.Require(m.servePin(projectPins)))
 	mux.HandleFunc("DELETE /api/projects/{id}/pin", a.Require(m.serveUnpin(projectPins)))
 	m.backupRoutes(mux, a)
+	m.domainRoutes(mux, a)
+	m.certificateRoutes(mux, a)
 	m.scheduleRoutes(mux, a)
 	m.cronRoutes(mux, a)
 	m.notificationRoutes(mux, a)
@@ -689,6 +728,16 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !m.holdRestore(w) {
+		return
+	}
+	defer m.restoreMu.RUnlock()
+	// before taking m.mu: it waits for the web server
+	if err := m.checkService(r.Context(), spec, spec.Name); err != nil {
+		writeError(w, err)
+		return
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	all, err := m.list()
@@ -708,10 +757,13 @@ func (m *Manager) serveCreate(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "a service with this name already exists", http.StatusConflict)
 			return
 		}
-		if spec.Domain != "" && other.Spec.Domain == spec.Domain {
-			http.Error(w, "this domain is already in use", http.StatusConflict)
-			return
-		}
+	}
+	if taken, err := m.domainOwner(s.ID, "", spec.Domain); err != nil {
+		internalError(w, err)
+		return
+	} else if taken != "" {
+		http.Error(w, "this domain is already in use", http.StatusConflict)
+		return
 	}
 	encoded, err := json.Marshal(spec)
 	if err != nil {
@@ -748,6 +800,20 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSONLimit(w, r, &body, 256*1024) {
 		return
 	}
+	id := r.PathValue("id")
+	// a removed main domain is replaced by another of the service: they would lose their route
+	if strings.TrimSpace(body.Domain) == "" {
+		// a service that doesn't exist is answered below
+		if current, _, err := m.get(id); err == nil && current.Spec.Domain != "" {
+			if body.Domain, err = m.nextDomain(id, current.Spec.Domain); err != nil {
+				internalError(w, err)
+				return
+			}
+			if body.Domain != "" && body.Expose == "" {
+				body.Expose = current.Spec.Expose
+			}
+		}
+	}
 	spec, err := body.normalize()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -765,24 +831,24 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !m.holdRestore(w) {
+		return
+	}
+	defer m.restoreMu.RUnlock()
+	// before taking m.mu: it waits for the web server
+	if err := m.checkService(r.Context(), spec, id); err != nil {
+		writeError(w, err)
+		return
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	all, err := m.list()
+	s, exists, err := m.get(id)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	id := r.PathValue("id")
-	var s service
-	for _, other := range all {
-		if other.ID == id {
-			s = other
-		} else if spec.Domain != "" && other.Spec.Domain == spec.Domain {
-			http.Error(w, "this domain is already in use", http.StatusConflict)
-			return
-		}
-	}
-	if s.ID == "" {
+	if !exists {
 		http.Error(w, "service not found", http.StatusNotFound)
 		return
 	}
@@ -795,13 +861,15 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name, type and template can't be changed", http.StatusBadRequest)
 		return
 	}
-	spec.HostPort = old.HostPort
-	encoded, err := json.Marshal(spec)
-	if err != nil {
+	if taken, err := m.domainOwner(id, old.Domain, spec.Domain); err != nil {
 		internalError(w, err)
 		return
+	} else if taken != "" {
+		http.Error(w, "this domain is already in use", http.StatusConflict)
+		return
 	}
-	if _, err := m.db.Exec(`UPDATE services SET spec = ? WHERE id = ?`, string(encoded), id); err != nil {
+	spec.HostPort = old.HostPort
+	if err := m.saveSpec(id, old.Domain, spec); err != nil {
 		internalError(w, err)
 		return
 	}
@@ -815,6 +883,34 @@ func (m *Manager) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// saveSpec stores the new configuration of a service, with the options of its domain.
+func (m *Manager) saveSpec(id, oldDomain string, spec serviceSpec) error {
+	encoded, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	rows, err := m.domainRows()
+	if err != nil {
+		return err
+	}
+	covers, err := m.certificateCover()
+	if err != nil {
+		return err
+	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE services SET spec = ? WHERE id = ?`, string(encoded), id); err != nil {
+		return err
+	}
+	if err := moveRow(tx, rows, id, oldDomain, spec.Domain, covers); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // serveAction handles deploy, start, stop, restart and delete.
@@ -878,10 +974,20 @@ func (m *Manager) remove(ctx context.Context, out io.Writer, bin string, s servi
 			}
 		}
 	}
+	before, err := m.sites()
+	if err != nil {
+		return err
+	}
+	// its domains go with it
 	if _, err := m.db.Exec(`DELETE FROM services WHERE id = ?`, s.ID); err != nil {
 		return err
 	}
-	if s.Spec.Domain != "" {
+	after, err := m.sites()
+	if err != nil {
+		return err
+	}
+	if len(after) < len(before) {
+		// a failure leaves its certificates for the next update that succeeds
 		if err := m.updateProxy(ctx, out, bin); err != nil {
 			log.Println("proxy after deleting", s.ID+":", err)
 		}

@@ -1,5 +1,34 @@
 @import "tailwindcss";
 
+@theme {
+  /* sea/navy palette: slate = neutrals tinted toward navy, indigo = sea blue (the brand) */
+  --color-slate-50: #f3f9fc;
+  --color-slate-100: #e6f0f5;
+  --color-slate-200: #d3e1e9;
+  --color-slate-300: #b9cad5;
+  --color-slate-400: #8ea3b0;
+  --color-slate-500: #5e7785;
+  --color-slate-600: #4a6373;
+  --color-slate-700: #36505f;
+  --color-slate-800: #1c3340;
+  --color-slate-900: #0b1f2e;
+  --color-indigo-50: #eaf6fb;
+  --color-indigo-100: #d3ebf6;
+  --color-indigo-200: #b6e0f0;
+  --color-indigo-300: #93d1e8;
+  --color-indigo-400: #4fa3c7;
+  --color-indigo-500: #2a7ea4;
+  --color-indigo-600: #1e546b;
+  --color-indigo-700: #174358;
+  --color-indigo-800: #123447;
+  --color-indigo-900: #0b2433;
+  /* softer radii: rounded-md, rounded-lg, rounded-xl, rounded-2xl */
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+}
+
 /* subtle, readable scrollbar (WCAG 1.4.11: thumb 3:1 on white, slate-500 = 4.76:1).
    Standard properties for Firefox, Chrome 121+ and Safari 26.2+; WebKit only as fallback.
    A stable scrollbar-gutter keeps content from shifting when the bar appears. */
@@ -20,55 +49,81 @@
   }
 }
 
+/* the page background is a variable too: a fixed gradient would stay light in dark mode */
+:root {
+  --app-bg: linear-gradient(#f6fcff, #d3ebf6);
+}
+
 body {
   margin: 0;
-  background: var(--color-slate-50);
+  min-height: 100dvh;
+  background: var(--app-bg) fixed;
   color: var(--color-slate-800);
 }
 
 /* Dark theme: the colors of Tailwind are variables, so they are redefined here and
    the components stay the same. Low numbers become backgrounds, high ones text.
-   "white" is the surface of cards and bars; white text stays white. */
+   Same sea hue as the light theme (about 230), at mid lightness: teal-gray, not black.
+   Elevation is by lightness: canvas, then surface ("white"), then hover (slate-50).
+   Borders: the hairline (slate-200) is soft like in light; inputs get a 3:1 border below. */
 html.dark {
   color-scheme: dark;
-  --color-white: #131c2e;
-  --color-slate-50: #0b1120;
-  --color-slate-100: #1e293b;
-  --color-slate-200: #29364d;
-  --color-slate-300: #3b4a63;
-  --color-slate-400: #64748b;
-  --color-slate-500: #94a3b8;
-  --color-slate-600: #a8b6ca;
-  --color-slate-700: #cbd5e1;
-  --color-slate-800: #e2e8f0;
-  --color-slate-900: #f1f5f9;
-  --color-indigo-50: #1e1b4b;
-  --color-indigo-100: #312e81;
-  --color-indigo-700: #a5b4fc;
-  --color-indigo-800: #c7d2fe;
-  --color-indigo-900: #e0e7ff;
+  --app-bg: linear-gradient(#182933, #0e1e28);
+  /* surfaces: cards, sidebar, header, menus */
+  --color-white: #1f2d37;
+  --color-slate-50: #26363f;
+  --color-slate-100: #2e404b;
+  --color-slate-200: #384a56;
+  --color-slate-300: #4b5e6a;
+  --color-slate-400: #8da1ac;
+  --color-slate-500: #96a8b2;
+  --color-slate-600: #aebdc6;
+  --color-slate-700: #bfcdd6;
+  --color-slate-800: #d6e2ea;
+  --color-slate-900: #ecf3f8;
+  /* accent: the same sea teal. Fill passes with white text (5:1); the light teal carries links and active nav */
+  --color-indigo-50: #214555;
+  --color-indigo-100: #285566;
+  --color-indigo-500: #006484;
+  --color-indigo-600: #007498;
+  --color-indigo-700: #85d0ee;
+  --color-indigo-800: #a9def3;
+  --color-indigo-900: #cfeaf7;
   --color-red-50: #2d0f12;
   --color-red-100: #4c1519;
+  --color-red-300: #c05f5f;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #f87171;
   --color-red-700: #fca5a5;
+  --color-red-800: #991b1b;
   --color-green-100: #123d23;
+  --color-green-600: #4ade80;
   --color-green-700: #86efac;
   --color-emerald-700: #6ee7b7;
   --color-amber-50: #2b1d07;
   --color-amber-100: #43290a;
   --color-amber-300: #92600e;
+  --color-amber-600: #fbbf24;
   --color-amber-700: #fbbf24;
   --color-amber-800: #fcd34d;
   --color-amber-900: #fde68a;
   --color-violet-700: #c4b5fd;
 }
 
+/* these rules are unlayered, so they win over the Tailwind utilities */
+.dark :is(input, select, textarea) { border-color: #6b7a88; }
+.dark ::placeholder { color: var(--color-slate-400); }
+.dark ::selection { background: var(--color-indigo-100); }
+.dark :focus-visible { outline-color: var(--color-indigo-800); }
+.dark dialog:not(.border-0) { border: 1px solid var(--color-slate-300); }
+.dark dialog::backdrop { background-color: rgb(0 0 0 / 0.6); }
 .dark .text-white { color: #fff; }
-.dark .text-indigo-600 { color: #818cf8; }
-.dark :focus-visible { outline-color: #818cf8 !important; }
-/* solid backgrounds under white text, and the tooltips */
+.dark .text-indigo-600 { color: var(--color-indigo-700); }
 .dark .bg-red-700 { background-color: #b91c1c; }
-.dark .bg-red-700:hover { background-color: #991b1b; }
-.dark .bg-slate-900 { background-color: #334155; }
-.dark dialog::backdrop { background-color: rgb(0 0 0 / 0.65); }
+/* tooltips: lighter than the surface they float on */
+.dark .bg-slate-900 { background-color: #3b5361; }
 /* logos too dark for a dark background */
 .dark [data-brand="ghost"], .dark [data-brand="mariadb"] { fill: #cbd5e1; }
+.dark .scroll-thin { scrollbar-color: var(--color-slate-300) transparent; }
+.dark .scroll-thin::-webkit-scrollbar-thumb { background: var(--color-slate-300); background-clip: padding-box; }

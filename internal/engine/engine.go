@@ -221,7 +221,7 @@ func installSteps(distro, name string) ([][]string, error) {
 	}
 	if name == "traefik" && (distro == "ubuntu" || distro == "debian") {
 		// no package: the binary of the GitHub release, checked against the release's checksums.
-		// It is not enabled here: the routes of the services configure and start it.
+		// It is not enabled here: the routes of the services configure, start and enable it.
 		if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 			return nil, fmt.Errorf("Traefik has no release for %s", runtime.GOARCH)
 		}
@@ -231,7 +231,12 @@ func installSteps(distro, name string) ([][]string, error) {
 		script := "cd /var/tmp && curl -fsSLO " + base + archive + " && curl -fsSLO " + base + v + "_checksums.txt" +
 			" && sha256sum --ignore-missing -c " + v + "_checksums.txt && tar -xzf " + archive + " traefik" +
 			" && install -m 0755 traefik /usr/local/bin/traefik && cat > /etc/systemd/system/traefik.service <<'EOF'\n" + traefikUnit + "EOF\n"
-		return [][]string{{"sh", "-c", script}, {"systemctl", "daemon-reload"}}, nil
+		return [][]string{
+			{"apt-get", "update"},
+			{"apt-get", "install", "-y", "curl", "ca-certificates"},
+			{"sh", "-c", script},
+			{"systemctl", "daemon-reload"},
+		}, nil
 	}
 	if distro == "ubuntu" || distro == "debian" {
 		var web, unit string

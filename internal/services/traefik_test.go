@@ -16,9 +16,9 @@ import (
 )
 
 func TestTraefikRoutes(t *testing.T) {
-	services := []service{{ID: "blog", Spec: serviceSpec{Domain: "blog.example.com", HostPort: 20001}}}
+	sites := siteList([]service{{ID: "blog", Spec: serviceSpec{Domain: "blog.example.com", HostPort: 20001}}}, nil)
 	// with an email and a certificate: redirect, TLS router with the resolver
-	got := string(traefikRoutes(services, map[string]bool{"blog.example.com": true}, true))
+	got := string(traefikRoutes(sites, map[string]bool{"blog.example.com": true}, true, nil))
 	for _, want := range []string{"rule: \"Host(`blog.example.com`)\"", "middlewares: [rd-blog-https]", "certResolver: letsencrypt",
 		"url: \"http://127.0.0.1:20001\""} {
 		if !strings.Contains(got, want) {
@@ -26,7 +26,7 @@ func TestTraefikRoutes(t *testing.T) {
 		}
 	}
 	// without an email: no TLS router, so no redirect either
-	got = string(traefikRoutes(services, map[string]bool{"blog.example.com": true}, false))
+	got = string(traefikRoutes(sites, map[string]bool{"blog.example.com": true}, false, nil))
 	if strings.Contains(got, "certResolver") || strings.Contains(got, "middlewares") {
 		t.Errorf("TLS without email:\n%s", got)
 	}
@@ -54,10 +54,13 @@ func TestTraefikRollsBack(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	traefikSettle = 0
-	stopped := false
+	stopped, enabled := false, false
 	run := func(_ context.Context, _ io.Writer, bin string, args ...string) error {
 		if bin == "systemctl" && len(args) == 3 && args[0] == "is-active" && stopped {
 			return errors.New("inactive")
+		}
+		if bin == "systemctl" && strings.Join(args, " ") == "enable traefik" {
+			enabled = true
 		}
 		return nil
 	}
@@ -72,6 +75,10 @@ func TestTraefikRollsBack(t *testing.T) {
 	if err := m.updateTraefik(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	if !enabled {
+		t.Fatal("Traefik not enabled: it would not start at boot")
+	}
+	enabled = false
 	before, _ := os.ReadFile(m.traefikDynamic())
 
 	if _, err := db.Exec(`INSERT INTO services (id, spec, secrets) VALUES ('b', '{"domain":"b.example.com","hostPort":20002}', '{}')`); err != nil {
@@ -80,6 +87,9 @@ func TestTraefikRollsBack(t *testing.T) {
 	stopped = true
 	if err := m.updateTraefik(context.Background(), io.Discard); err == nil {
 		t.Fatal("stopped Traefik accepted")
+	}
+	if enabled {
+		t.Error("stopped Traefik enabled")
 	}
 	after, _ := os.ReadFile(m.traefikDynamic())
 	if string(after) != string(before) {

@@ -1,20 +1,25 @@
-import { destinationText, validate, type Site, type SiteType } from './sites'
+import { destinationText, validate, type Draft, type SiteType } from './sites'
+import { STATE, type DomainStatus } from './api'
+import { Badge } from '@/components/ui/badge'
 import { focusRing } from '@/components/ui/focus'
 
 const TYPE_LABEL: Record<SiteType, string> = { service: 'Service', static: 'Static', php: 'PHP' }
 
 type Props = {
-  sites: Site[]
+  sites: Draft[]
+  // by saved domain; empty until the server answers
+  status: Map<string, DomainStatus>
+  unsaved: (s: Draft) => boolean
   selectedId: string | null
   onSelect: (id: string) => void
   filter: string
   onFilter: (v: string) => void
 }
 
-export function SitesTable({ sites, selectedId, onSelect, filter, onFilter }: Props) {
+export function SitesTable({ sites, status, unsaved, selectedId, onSelect, filter, onFilter }: Props) {
   const q = filter.trim().toLowerCase()
   const visible = sites.filter(s =>
-    q === '' || `${s.domain} ${destinationText(s)} ${TYPE_LABEL[s.type]}`.toLowerCase().includes(q),
+    q === '' || `${s.domain} ${destinationText(s)} ${TYPE_LABEL[s.kind]}`.toLowerCase().includes(q),
   )
 
   return (
@@ -38,15 +43,17 @@ export function SitesTable({ sites, selectedId, onSelect, filter, onFilter }: Pr
           <caption className="sr-only">Configured sites</caption>
           <thead>
             <tr className="border-b border-slate-200 text-left text-slate-500">
-              <th scope="col" className="w-[46%] px-2 py-2 font-medium">Domain</th>
-              <th scope="col" className="w-[40%] px-2 py-2 font-medium">Destination</th>
+              <th scope="col" className="w-[36%] px-2 py-2 font-medium">Domain</th>
+              <th scope="col" className="w-[30%] px-2 py-2 font-medium">Destination</th>
               <th scope="col" className="w-[14%] px-2 py-2 font-medium">Type</th>
+              <th scope="col" className="w-[20%] px-2 py-2 font-medium">Status</th>
             </tr>
           </thead>
           <tbody>
             {visible.map(s => {
               const active = s.id === selectedId
               const broken = Object.keys(validate(s, sites)).length > 0
+              const state = s.orig === null ? undefined : status.get(s.orig.toLowerCase())?.state
               return (
                 <tr
                   key={s.id}
@@ -61,12 +68,16 @@ export function SitesTable({ sites, selectedId, onSelect, filter, onFilter }: Pr
                     >
                       {s.domain.trim() || <span className="text-slate-500">Domain not set</span>}
                       {broken && <span className="ml-2 font-normal text-red-700">· error</span>}
+                      {unsaved(s) && <span className="ml-2 font-normal text-amber-700">· unsaved</span>}
                     </button>
                   </th>
                   <td className="truncate px-2 py-1 font-mono text-[11px] text-slate-600" title={destinationText(s)}>
                     {destinationText(s)}
                   </td>
-                  <td className="px-2 py-1 text-slate-600">{TYPE_LABEL[s.type]}</td>
+                  <td className="px-2 py-1 text-slate-600">{TYPE_LABEL[s.kind]}</td>
+                  <td className="px-2 py-1">
+                    {state ? <Badge tone={STATE[state].tone} className="max-w-full truncate" title={STATE[state].label}>{STATE[state].label}</Badge> : <span className="text-slate-500">—</span>}
+                  </td>
                 </tr>
               )
             })}

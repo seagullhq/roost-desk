@@ -29,6 +29,29 @@ Every user of the panel can read, change and delete the files of the [listed fol
 
 `/db` is for panel administrators, who then sign in with a user of the database; its grants are the real limit, so prefer a user with only what is needed. The password is kept in memory for the session (30 minutes without use). The panel connects over the container network of the server without TLS. As everywhere in the panel, use it only over HTTPS or an SSH tunnel.
 
+## Stored secrets
+
+- The database holds, **unencrypted**, the passwords and variables of the services, the Cloudflare API tokens of DNS certificates, the mail relay password or Resend API key, and the DKIM private key. The output of cron jobs is stored there too.
+- Private keys of uploaded and DNS certificates, and the keys of the panel's ACME accounts, are files in `/var/lib/roost-desk-certificates/`. certbot, Caddy and Traefik keep their own keys.
+- **Backups are not encrypted.** They contain the database, so also the tokens, together with the certificates, their private keys and the ACME accounts. Whoever has a backup file can use them: protect it as carefully as the server itself.
+
+See [domains and SSL](domains.md#certificates-of-the-panel).
+
+## Outgoing connections
+
+| Destination | When |
+|---|---|
+| `api.pwnedpasswords.com` | A new password is checked (see above) |
+| `1.1.1.1`, `8.8.8.8` | DNS status of the domains |
+| Let's Encrypt and the Cloudflare API, with DNS lookups | Certificates requested through the DNS |
+| Let's Encrypt | Certificates of Caddy, certbot and Traefik |
+| `api.resend.com` or your SMTP server | Email sent with that method |
+| DNS resolver of the server; `gmail-smtp-in.l.google.com:25` with direct delivery | **Check now** on the Email page |
+| `apt` repositories, `github.com` (Traefik) | Software installation |
+| Git hosts, image registries, package registries | Cloning, pulling and building services |
+
+Postfix delivers mail to the relay or to the servers of the recipients. Services, cron jobs and terminal commands can connect anywhere.
+
 ## Network
 
 The server listens on every interface, on port 8080 unless another one is chosen. Close the port in the firewall and reach the panel through an SSH tunnel. Open problems are listed in [known issues](known-issues.md).

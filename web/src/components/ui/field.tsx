@@ -1,7 +1,7 @@
 import { useId, type InputHTMLAttributes } from 'react'
 import { focusRing } from './focus'
 
-export const inputClass = `min-h-11 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-base md:min-h-8 md:text-xs ${focusRing}`
+export const inputClass = `min-h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-base md:min-h-8 md:text-xs ${focusRing}`
 
 type Props = InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }
 

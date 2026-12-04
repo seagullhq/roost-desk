@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter'
 import { ArrowLeft } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { useSession } from '@/lib/auth'
+import { useDomainHref } from '@/lib/certified'
 import { useApi } from '@/lib/use-api'
 import type { Resource } from '@/types/resource'
 import type { ServiceDetail } from '@/features/services/api'
@@ -90,6 +91,7 @@ function Detail({ resource: r }: { resource: Resource }) {
 }
 
 function Info({ id, busy }: { id: string; busy: boolean }) {
+  const href = useDomainHref()
   const { data, error } = useApi<ServiceDetail>(`/api/services/${encodeURIComponent(id)}`, 3000)
   if (error) return <p role="alert" className="text-xs text-red-700">{error}</p>
   if (!data) return <p role="status" className="text-xs text-slate-500">Loading…</p>
@@ -104,7 +106,7 @@ function Info({ id, busy }: { id: string; busy: boolean }) {
         {data.canChooseMain && <MainChoice resource={data} />}
         <Value label="Category">{data.project || 'Uncategorized'}</Value>
         <Value label="Address">
-          {data.domain ? <a href={`https://${data.domain}`} target="_blank" rel="noreferrer" className="text-indigo-700 underline">{data.domain}</a> : 'Internal only'}
+          {data.domain ? <a href={href(data.domain)} target="_blank" rel="noreferrer" className="text-indigo-700 underline">{data.domain}</a> : 'Internal only'}
         </Value>
       </dl>
       {secrets.length > 0 && (

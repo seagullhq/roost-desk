@@ -316,7 +316,9 @@ function ServiceForm({ choice, draft, setDraft, existing }: FormProps) {
 
       <Section title="Network">
         {!database && (
-          <Field label={draft.type === 'static' ? 'Domain' : 'Domain (optional)'} error={errors.domain} hint="Point its DNS to this server: the web server serves it over HTTPS.">
+          <Field label={draft.type === 'static' ? 'Domain' : 'Domain (optional)'} error={errors.domain} hint={existing
+            ? 'Point its DNS to this server: the web server serves it over HTTPS. If you remove it and the service has other domains, one of them becomes the main one.'
+            : 'Point its DNS to this server: the web server serves it over HTTPS.'}>
             {p => <input {...p} {...bind('domain')} placeholder="app.yourdomain.com" autoCapitalize="none" />}
           </Field>
         )}

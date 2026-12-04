@@ -95,6 +95,58 @@ func (f *Firewall) Close(ctx context.Context, n int) error {
 	return nil
 }
 
+// WebWarning says why the domains can't be reached through UFW; empty if they can, or
+// without an active UFW.
+func (f *Firewall) WebWarning(ctx context.Context) string {
+	if !f.engine.Supported || f.engine.Run(ctx, io.Discard, "ufw", "version") != nil {
+		return ""
+	}
+	if on, err := f.active(ctx); err != nil || !on {
+		return ""
+	}
+	rules, err := f.rules(ctx)
+	if err != nil {
+		return ""
+	}
+	var closed []string
+	for _, n := range []int{80, 443} {
+		if !slices.ContainsFunc(rules, func(r string) bool { return opensWeb(r, n) }) {
+			closed = append(closed, strconv.Itoa(n))
+		}
+	}
+	if len(closed) == 0 {
+		return ""
+	}
+	return "The firewall does not allow port " + strings.Join(closed, " and ") + ": domains and certificates need ports 80 and 443."
+}
+
+// opensWeb is opens for a web port, which the profiles of the web servers and lists
+// of ports allow too.
+func opensWeb(r string, n int) bool {
+	if opens(r, port{n, "web"}) {
+		return true
+	}
+	r, _, _ = strings.Cut(r, " comment ")
+	action, target, _ := strings.Cut(r, " ")
+	if action != "allow" && action != "limit" {
+		return false
+	}
+	// more words, unless a quoted profile: "from" or "on" restrict the rule
+	if strings.Contains(target, " ") && !strings.HasPrefix(target, "'") && !strings.HasPrefix(target, `"`) {
+		return false
+	}
+	switch strings.Trim(target, `'"`) {
+	case "WWW Full", "Nginx Full", "Apache Full":
+		return true
+	case "WWW", "Nginx HTTP", "Apache":
+		return n == 80
+	case "WWW Secure", "Nginx HTTPS", "Apache Secure":
+		return n == 443
+	}
+	ports, proto, _ := strings.Cut(target, "/")
+	return proto != "udp" && slices.Contains(strings.Split(ports, ","), strconv.Itoa(n))
+}
+
 // AllowContainers lets the containers of Podman through UFW, which otherwise drops what
 // they send: forwarded traffic (denied by default, only ping passes) and the queries to the
 // DNS of their networks, which listens on the server. The rules are bound to the bridges of

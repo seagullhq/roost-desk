@@ -41,14 +41,22 @@ func (m *Manager) serveSwitch(w http.ResponseWriter, r *http.Request) {
 // switchProxy stops the other web servers and starts the chosen one with the routes.
 // If it doesn't start, the previous one takes over again.
 func (m *Manager) switchProxy(ctx context.Context, out io.Writer, bin, name string) error {
+	if err := m.useProxy(ctx, out, bin, name); err != nil {
+		return err
+	}
+	return m.finishProxy(ctx, out, name)
+}
+
+// useProxy is switchProxy up to the routes, without the certificates.
+func (m *Manager) useProxy(ctx context.Context, out io.Writer, bin, name string) error {
 	// no deploy may reload a web server in between
 	m.proxyMu.Lock()
 	defer m.proxyMu.Unlock()
 	previous := m.engine.Proxy(ctx)
 	// only nginx and Apache use certbot
-	if (name == "nginx" || name == "apache") && m.engine.Run(ctx, io.Discard, "certbot", "--version") != nil {
-		if err := m.engine.Run(ctx, out, "apt-get", "install", "-y", "certbot"); err != nil {
-			return fmt.Errorf("install certbot: %w", err)
+	if name == "nginx" || name == "apache" {
+		if err := m.ensureCertbot(ctx, out); err != nil {
+			return err
 		}
 	}
 	use := func(name string) error {

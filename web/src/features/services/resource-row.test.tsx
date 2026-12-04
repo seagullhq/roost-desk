@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SessionContext } from '@/lib/auth'
+import { CertifiedContext, certifiedDomains } from '@/lib/certified'
 import type { Resource } from '@/types/resource'
 import { ResourceRow } from './resource-row'
 
@@ -25,12 +26,24 @@ function show(resource: Resource, role: 'admin' | 'user' = 'admin') {
 it('asks before stopping a service', async () => {
   const onAction = show(service)
   const user = userEvent.setup()
-  expect(screen.getByRole('link', { name: /api\.example\.com/ }).getAttribute('href')).toBe('https://api.example.com')
+  // no certificate known: plain HTTP
+  expect(screen.getByRole('link', { name: /api\.example\.com/ }).getAttribute('href')).toBe('http://api.example.com')
 
   await user.click(screen.getByRole('button', { name: 'Stop api' }))
   expect(onAction).not.toHaveBeenCalled()
   await user.click(within(screen.getByRole('dialog', { name: 'Stop api?' })).getByRole('button', { name: 'Stop service' }))
   expect(onAction).toHaveBeenCalledWith('stop')
+})
+
+it('links with HTTPS once the domain has a certificate', () => {
+  const status = (domain: string, state: 'active' | 'pending') => ({ domain, state, dns: { ok: true, found: [], warning: '' }, issuer: '', notAfter: 0, error: '' })
+  render(
+    <CertifiedContext value={certifiedDomains([status('api.example.com', 'active'), status('new.example.com', 'pending')])}>
+      <ul>{['API.example.com', 'new.example.com'].map(domain => <ResourceRow key={domain} resource={{ ...service, id: domain, domain }} onOpen={() => {}} onDeploy={() => {}} onAction={() => {}} />)}</ul>
+    </CertifiedContext>,
+  )
+  expect(screen.getByRole('link', { name: /API\.example\.com/ }).getAttribute('href')).toBe('https://API.example.com')
+  expect(screen.getByRole('link', { name: /new\.example\.com/ }).getAttribute('href')).toBe('http://new.example.com')
 })
 
 it('shows why a service failed, and no actions to other users', () => {

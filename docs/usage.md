@@ -1,5 +1,19 @@
 # Using the panel
 
+## Installation
+
+On an Ubuntu or Debian server with systemd (x86_64 or arm64), copy `install.sh` to the server and run:
+
+```sh
+sudo sh install.sh
+```
+
+The script installs the needed packages with `apt`, downloads the sources, Go, Node.js and pnpm into `/var/cache/roost-desk-build`, builds the panel and installs it. The Go and Node.js of the system are not touched. It takes the `main` branch; for another branch or tag run `sudo ROOST_REF=<branch> sh install.sh`.
+
+In a source checkout the script builds that checkout instead. To install without building, run `sudo sh install.sh <path to the binary>`, or keep `install.sh` and a `roost-desk` binary in one folder outside a checkout.
+
+Run it again to upgrade: the data stays, and the previous binary comes back if the new one does not start.
+
 ## First setup and users
 
 On the first start there are no users, and the service writes a setup code to its log. Read it on the VM:
@@ -10,7 +24,7 @@ sudo journalctl -u roost-desk | grep 'setup code' | tail -1
 
 Open the panel, enter the code and create the administrator. The code changes at every restart until the first user exists. Further users are managed in **Server Settings**; each user changes their own password in **My profile**, from the user menu.
 
-After the administrator, the setup offers to install the main services: Docker or Podman, a web server (Caddy, nginx or Apache), and Git if it is missing. Each one is installed only when you choose it. Automatic installation works on Ubuntu and Debian. The step can be skipped: anything required that is still missing can be installed later from **Server Settings**.
+After the administrator, the setup offers to install the main services: Docker or Podman, a web server (Caddy, nginx, Apache or Traefik), and Git if it is missing. Each one is installed only when you choose it. Automatic installation works on Ubuntu and Debian. The step can be skipped: anything required that is still missing can be installed later from **Server Settings**.
 
 | Role | Can do |
 |---|---|
@@ -70,7 +84,7 @@ Every service is a Compose project named `rd-<name>`, with its files in `/var/li
 | Template | Official images, with random passwords shown in the service page |
 | Static site | Caddy serving a folder of the server, read-only |
 
-A service with a domain publishes its web port on `127.0.0.1` only (ports 20000 to 29999). The server's web server forwards the domain to it on ports 80 and 443 and requests the certificates: the domain must resolve to the server and both ports must be reachable. Services without a domain publish nothing (a raw Compose file can). Other containers reach a service by the name `rd-<name>`. Services created by an earlier version keep their old name, which ends with the former environment (for example `rd-shop-production`).
+A service with a domain publishes its web port on `127.0.0.1` only (ports 20000 to 29999). The server's web server forwards the domain to it on ports 80 and 443 and requests the certificates: the domain must resolve to the server and both ports must be reachable. More domains and their options are on the [Domains & SSL page](domains.md). Services without a domain publish nothing (a raw Compose file can). Other containers reach a service by the name `rd-<name>`. Services created by an earlier version keep their old name, which ends with the former environment (for example `rd-shop-production`).
 
 With Caddy, roost-desk writes its routes to `/etc/caddy/roost-desk.caddy` and adds one `import` line to `/etc/caddy/Caddyfile`, keeping the rest of your configuration. A configuration that `caddy validate` rejects is rolled back.
 
@@ -90,7 +104,7 @@ The page of a Compose service (written in the panel or from a repository) lets a
 
 Private repositories need an SSH key of the `root` user already accepted by the host.
 
-**Server Settings** has three sections: **General** (resources, uptime and, for administrators, the details of the installation), **Software** and **Users** (administrators). **Software** lists what is installed (Docker, Podman, Caddy, nginx, Apache, Postfix, UFW, Git), with versions and service states. Administrators get an **Install** button next to what is missing; once an engine is ready, the other one is not offered. The list is split into **Required** (one engine and one web server, with how many are ready) and **Optional** (Git). Required software that is missing has an amber icon and label, and a highlighted **Install** button.
+**Server Settings** has three sections: **General** (resources, uptime and, for administrators, the details of the installation), **Software** and **Users** (administrators). **Software** lists what is installed (Docker, Podman, Caddy, nginx, Apache, Traefik, Postfix, UFW, Git), with versions and service states. Administrators get an **Install** button next to what is missing; once an engine is ready, the other one is not offered. The list is split into **Required** (one engine and one web server, with how many are ready) and **Optional** (Postfix, UFW, Git). Required software that is missing has an amber icon and label, and a highlighted **Install** button.
 
 ## Backups and snapshots
 
@@ -99,12 +113,13 @@ The **Backups & Snapshots** page is for administrators.
 | | Contains | Where |
 |---|---|---|
 | Snapshot | One service: configuration, variables, passwords, uploads and named volumes | On the server only |
-| Backup | Every service, plus users, categories, pins and settings | On the server; can be downloaded as `.tar` and uploaded |
+| Backup | Every service, plus users, categories, pins, settings, schedules, cron jobs, domains and certificates | On the server; can be downloaded as `.tar` and uploaded |
 
 - Each running service is **stopped** while it is copied or restored, then started again. If the panel is restarted meanwhile, start the service by hand.
 - A restore **replaces** the current data and can't be undone. Restoring a backup also logs everyone out. Services created after the backup are kept.
 - Not included: bind mounts (also the folder of a static site), external and anonymous volumes, images, and the Caddy configuration you wrote yourself. Volumes with another driver or a `device` option make the operation fail.
-- Archives are in `/var/lib/roost-desk/backups/`, **not encrypted**, with passwords inside. They use disk space until deleted.
+- A backup also copies the certificates and ACME accounts that exist: `/etc/letsencrypt`, Traefik's `acme.json`, the data of Caddy and the certificates of the panel. A restore writes them over the current files.
+- Archives are in `/var/lib/roost-desk/backups/`, **not encrypted**, with passwords and private keys inside. They use disk space until deleted.
 - On a new server: create a temporary administrator, install the required software, upload the backup and restore it.
 - `tar` is required. For each copy and schedule choose the compression: **zstd** (default; the server needs the `zstd` package), **gzip** or none. The downloaded `.tar` holds the archives compressed that way.
 
@@ -131,15 +146,16 @@ The page of a service has the same terminal, for its containers only.
 
 ## Web server
 
-The domains of the services go through **Caddy, nginx or Apache**: install them from **Server Settings**, **Software**. Several can be installed and one is used at a time: a second one is installed stopped, and **Use this** switches to it. The switch stops and disables the others, writes the routes of the services and starts the chosen one; if it fails, the previous one takes over again, and a notification reports the result. Only the routes of roost-desk move: sites you configured yourself in another web server stop answering.
+The domains of the services go through **Caddy, nginx, Apache or Traefik**: install them from **Server Settings**, **Software**. Several can be installed and one is used at a time: a second one is installed stopped, and **Use this** switches to it. The switch stops and disables the others, writes the routes of the services and starts the chosen one; if it fails, the previous one takes over again, and a notification reports the result. Only the routes of roost-desk move: sites you configured yourself in another web server stop answering.
 
 | | HTTPS | Configuration written by roost-desk |
 |---|---|---|
 | Caddy | Automatic | `/etc/caddy/roost-desk.caddy`, imported by the Caddyfile |
 | nginx | certbot | `/etc/nginx/conf.d/roost-desk.conf` |
 | Apache | certbot | `/etc/apache2/sites-enabled/zz-roost-desk.conf` |
+| Traefik | Automatic, with the certificate email | `/etc/traefik/traefik.yml`, `/etc/traefik/dynamic/roost-desk.yml` |
 
-For nginx and Apache, set the **Certificate email** in **Server Settings**, **General** (this accepts the Let's Encrypt terms). certbot then requests a certificate for each domain, with challenges served from `/var/www/roost-desk-acme`; the domain must point to the server and port 80 must be reachable. A domain without a certificate stays on **HTTP** and a notification explains why; the request is repeated at the next deploy. Let's Encrypt limits failed attempts. Renewal is done by the timer of the certbot package. Automatic installation is for Ubuntu and Debian. After changing web server by hand, redeploy a service with a domain to write all the routes again.
+For nginx and Apache, set the **Certificate email** in **Server Settings**, **General** (this accepts the Let's Encrypt terms). certbot then requests a certificate for each domain, with challenges served from `/var/www/roost-desk-acme`; the domain must point to the server and port 80 must be reachable. A domain without a certificate stays on **HTTP** and a notification explains why; the request is repeated at the next deploy or domain change, and with **Retry certificate** on the Domains & SSL page. Let's Encrypt limits failed attempts. Renewal is done by the timer of the certbot package. Automatic installation is for Ubuntu and Debian. After changing web server by hand, redeploy a service with a domain to write all the routes again.
 
 ## Firewall
 

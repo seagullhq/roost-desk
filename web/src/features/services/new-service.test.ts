@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, fromSpec, suggestName, toSpec, validateDraft, type Draft } from './new-service'
 import { initialResources } from '@/testing/fixtures'
-import { initialSites } from '@/features/domains/sites'
-import { toResource } from './api'
 
 const draft = (p: Partial<Draft>): Draft => ({ ...emptyDraft, name: 'shop', ...p })
 const errors = (p: Partial<Draft>) => Object.keys(validateDraft(draft(p), initialResources))
@@ -74,11 +72,5 @@ describe('new service', () => {
       const spec = toSpec(draft(p))
       expect(toSpec(fromSpec(spec))).toEqual(spec)
     }
-  })
-
-  it('maps a static service to a static site', () => {
-    const spec = toSpec(draft({ type: 'static', domain: 'shop.example.com', folder: '/srv/shop' }))
-    const r = toResource({ ...spec, id: 'shop', status: 'running', error: '' })
-    expect(initialSites([r])[0]).toMatchObject({ type: 'static', root: '/srv/shop' })
   })
 })

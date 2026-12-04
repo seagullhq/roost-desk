@@ -3,6 +3,8 @@
 
 # local database
 /data/
+# certificates and private keys of development runs
+/data-certificates/
 
 # Task cache
 .task/

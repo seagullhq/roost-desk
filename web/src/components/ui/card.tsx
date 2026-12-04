@@ -8,7 +8,7 @@ type Props = { title: string; description?: string; actions?: ReactNode; childre
 export function Card({ title, description, actions, children }: Props) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4 rounded-lg border border-slate-200 bg-white p-4 md:p-5">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white shadow-sm p-4 md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           {/* focusable: focus comes back here when the control that had it disappears */}

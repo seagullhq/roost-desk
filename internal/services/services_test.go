@@ -83,7 +83,7 @@ func TestComposeFiles(t *testing.T) {
 			t.Error(in, got)
 		}
 	}
-	got := string(caddyfile([]service{{ID: "a", Spec: serviceSpec{Domain: "a.com", HostPort: 20001}}, {ID: "b", Spec: serviceSpec{Domain: "b.com"}}}))
+	got := string(caddyfile(siteList([]service{{ID: "a", Spec: serviceSpec{Domain: "a.com", HostPort: 20001}}, {ID: "b", Spec: serviceSpec{Domain: "b.com"}}}, nil), nil))
 	if !strings.Contains(got, "a.com {\n\treverse_proxy 127.0.0.1:20001\n}") || strings.Contains(got, "b.com") {
 		t.Error(got)
 	}
@@ -194,14 +194,16 @@ func TestServiceLifecycle(t *testing.T) {
 	if !strings.HasPrefix(string(main), "own.example.com") || strings.Count(string(main), "import ") != 1 {
 		t.Fatal(string(main))
 	}
-	// a rejected configuration is rolled back
+	// a domain the web server rejects is not saved, and the routes stay
 	fake.fail = "caddy validate"
-	do(202, "POST", "/api/services", `{"type":"image","image":"nginx","port":80,"name":"web","domain":"web.example.com"}`, admin)
+	do(400, "POST", "/api/services", `{"type":"image","image":"nginx","port":80,"name":"web","domain":"web.example.com"}`, admin)
 	if after, _ := os.ReadFile(filepath.Join(m.caddyDir, routesFile)); string(after) != string(route) {
 		t.Fatal(string(after))
 	}
 	fake.fail = ""
-	do(202, "POST", "/api/services/web/delete", "{}", admin)
+	if _, saved, _ := m.get("web"); saved {
+		t.Fatal("rejected service saved")
+	}
 	if body := do(200, "GET", "/api/services", "", bob); !strings.Contains(body, `"id":"blog"`) || strings.Contains(body, "Password") {
 		t.Fatal(body)
 	}

@@ -33,7 +33,7 @@ func TestDatabaseFilesAreLocked(t *testing.T) {
 	}
 	q := func(name string) string { return "?path=" + url.QueryEscape(filepath.Join(root, name)) }
 	rename := func(name, to string) *httptest.ResponseRecorder {
-		return do("POST", "/api/files/rename", `{"path":"`+filepath.Join(root, name)+`","name":"`+to+`"}`)
+		return do("POST", "/api/files/rename", `{"path":"`+filepath.ToSlash(filepath.Join(root, name))+`","name":"`+to+`"}`)
 	}
 
 	for _, name := range []string{"app/data/kuma.db", "store", "store-wal", "alias"} {

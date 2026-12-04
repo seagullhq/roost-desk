@@ -171,6 +171,8 @@ func (m *Manager) serveDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 
 // RunSchedules starts the due schedules and cron jobs until the context ends.
 func (m *Manager) RunSchedules(ctx context.Context) {
+	// apart: a slow answer of the web server must not delay the schedules
+	go m.watchCertificates(ctx)
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
 	for {
